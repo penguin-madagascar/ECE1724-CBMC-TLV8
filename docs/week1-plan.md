@@ -14,11 +14,11 @@ Week 1 runs November 2–8, 2026. Deliver a runnable self-authored C11 TLV8 sing
 
 - [x] Select the format and implementation after comparing custom TLV8, DHCP options, and Osmocom.
 - [x] Specify wire semantics, pointer preconditions, error precedence, offset/lifetime rules, and independent mathematical reference boundaries.
-- [ ] Implement the parser with deterministic failure fields, no input mutation, no payload copy, and no heap allocation.
-- [ ] Add native tests for empty and one-byte inputs, truncated values, zero-length records, arbitrary types, suffix acceptance, and the 255-byte payload boundary.
-- [ ] Add a basic CBMC harness for small bounds (initially 8 and 16), unconstrained bytes, exact logical input sizes, success/error contracts, and input preservation.
-- [ ] Run native checks and separate CBMC proof/cover checks; inspect unwinding assertions and record reproducible commands and tool versions.
-- [ ] Write `docs/week1-summary.md` with measured bounds, outcomes, runtimes, limitations, and next steps. Mark acceptance items complete only after their evidence exists.
+- [x] Implement the parser with deterministic failure fields, no input mutation, no payload copy, and no heap allocation.
+- [x] Add native tests for empty and one-byte inputs, truncated values, zero-length records, arbitrary types, suffix acceptance, and the 255-byte payload boundary.
+- [x] Add a basic CBMC harness for small bounds (initially 8 and 16), unconstrained bytes, exact logical input sizes, success/error contracts, and input preservation.
+- [x] Run native checks and separate CBMC proof/cover checks; inspect unwinding assertions and record reproducible commands and tool versions.
+- [x] Write `docs/week1-summary.md` with measured bounds, outcomes, runtimes, limitations, and next steps. Mark acceptance items complete only after their evidence exists.
 
 ## Execution order
 
