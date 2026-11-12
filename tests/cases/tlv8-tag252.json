@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "osmo-one",
+  "profile": "tlv8",
+  "capacity": 1,
+  "null_kind": "nonnull",
+  "input_hex": "fc0000",
+  "upstream_sha": "73fed749b1e0ccb8f55226adab0f023561e51ed3",
+  "failed_property": "harness_one.assertion.1"
+}

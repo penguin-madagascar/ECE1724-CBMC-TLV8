@@ -1,0 +1,96 @@
+[
+  {
+    "goals": [
+      {
+        "description": "assert(false) before assume(len <= (unsigned long int)8)",
+        "goal": "make_input.coverage.1",
+        "sourceLocation": {
+          "comment": "assert(false) before assume(len <= (unsigned long int)8)",
+          "file": "/workspace/verification/upstream_harness.c",
+          "function": "make_input",
+          "line": "36",
+          "pragma": [
+            "checked:bounds-check",
+            "checked:pointer-check",
+            "checked:div-by-zero-check",
+            "checked:signed-overflow-check",
+            "checked:undefined-shift-check",
+            "checked:pointer-primitive-check"
+          ],
+          "propertyClass": "coverage",
+          "propertyId": "make_input.coverage.1",
+          "workingDirectory": "/workspace"
+        },
+        "status": "satisfied"
+      },
+      {
+        "description": "assert(false) after assume(len <= (unsigned long int)8)",
+        "goal": "make_input.coverage.2",
+        "sourceLocation": {
+          "comment": "assert(false) after assume(len <= (unsigned long int)8)",
+          "file": "/workspace/verification/upstream_harness.c",
+          "function": "make_input",
+          "line": "36",
+          "pragma": [
+            "checked:bounds-check",
+            "checked:pointer-check",
+            "checked:div-by-zero-check",
+            "checked:signed-overflow-check",
+            "checked:undefined-shift-check",
+            "checked:pointer-primitive-check"
+          ],
+          "propertyClass": "coverage",
+          "propertyId": "make_input.coverage.2",
+          "workingDirectory": "/workspace"
+        },
+        "status": "satisfied"
+      },
+      {
+        "description": "assert(false) before assume(input != ((uint8_t *)NULL))",
+        "goal": "make_input.coverage.3",
+        "sourceLocation": {
+          "comment": "assert(false) before assume(input != ((uint8_t *)NULL))",
+          "file": "/workspace/verification/upstream_harness.c",
+          "function": "make_input",
+          "line": "51",
+          "pragma": [
+            "checked:bounds-check",
+            "checked:pointer-check",
+            "checked:div-by-zero-check",
+            "checked:signed-overflow-check",
+            "checked:undefined-shift-check",
+            "checked:pointer-primitive-check"
+          ],
+          "propertyClass": "coverage",
+          "propertyId": "make_input.coverage.3",
+          "workingDirectory": "/workspace"
+        },
+        "status": "satisfied"
+      },
+      {
+        "description": "assert(false) after assume(input != ((uint8_t *)NULL))",
+        "goal": "make_input.coverage.4",
+        "sourceLocation": {
+          "comment": "assert(false) after assume(input != ((uint8_t *)NULL))",
+          "file": "/workspace/verification/upstream_harness.c",
+          "function": "make_input",
+          "line": "51",
+          "pragma": [
+            "checked:bounds-check",
+            "checked:pointer-check",
+            "checked:div-by-zero-check",
+            "checked:signed-overflow-check",
+            "checked:undefined-shift-check",
+            "checked:pointer-primitive-check"
+          ],
+          "propertyClass": "coverage",
+          "propertyId": "make_input.coverage.4",
+          "workingDirectory": "/workspace"
+        },
+        "status": "satisfied"
+      }
+    ],
+    "goalsCovered": 4,
+    "totalGoals": 4
+  }
+]

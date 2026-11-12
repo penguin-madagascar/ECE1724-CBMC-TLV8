@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measured Week 1 CBMC runs for the macOS Apple Silicon baseline."""
+"""Measured baseline and complete upstream libosmocore CBMC runs."""
 import argparse
 from collections import Counter
 import hashlib
@@ -7,10 +7,12 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = ("include/tlv.h", "src/tlv.c", "verification/harness.c")
@@ -22,9 +24,12 @@ GOALS = (
 )
 
 
-def evaluate(mode: str, data: list, exitcode: int) -> tuple[str, dict]:
+def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None = None) -> tuple[str, dict]:
     """Accept only explicit, complete successful properties or coverage goals."""
     key = "result" if mode == "verify" else "goals"
+    if not isinstance(data, list) or any(not isinstance(record, dict) or
+                                        not isinstance(record.get(key, []), list) for record in data):
+        return "unresolved", {}
     entries = [item for record in data for item in record.get(key, [])]
     counts = dict(Counter(item.get("status", "missing") for item in entries))
     if mode == "verify":
@@ -35,17 +40,120 @@ def evaluate(mode: str, data: list, exitcode: int) -> tuple[str, dict]:
                    and all(item.get("status") == "SUCCESS" for item in entries))
     else:
         success = all(item.get("status") == "satisfied" for item in entries)
+        if mode == "assumptions":
+            success = success and complete_assumption_goals(data)
         if mode == "cover":
             identifiers = {item.get("goal") for item in entries}
-            success = success and identifiers == {
-                f"harness.coverage.{index}" for index in range(1, len(GOALS) + 1)}
-    return ("passed" if exitcode == 0 and entries and success else "failed", counts)
+            success = success and identifiers == (expected_goals if expected_goals is not None else {
+                f"harness.coverage.{index}" for index in range(1, len(GOALS) + 1)})
+    if exitcode == 0 and entries and success:
+        verdict = "passed"
+    elif any(item.get("status") in ("FAILURE", "failed") for item in entries) or exitcode == 10:
+        verdict = "failed"
+    else:
+        verdict = "unresolved"
+    return verdict, counts
 
 
-def command(mode: str, bound: int, cbmc: str) -> list[str]:
-    argv = [cbmc, "src/tlv.c", "verification/harness.c", "-I", "include",
-            "--function", "harness", f"-DMAX_INPUT={bound}", "--c11",
-            "--arch", "arm64", "--os", "macos", "--unwind", "17", "--json-ui"]
+def complete_assumption_goals(data: list) -> bool:
+    """Require consistent summaries and one before/after goal for each assume."""
+    identifiers = set()
+    pairs = {}
+    for record in data:
+        if "goals" not in record:
+            continue
+        goals = record["goals"]
+        if (type(record.get("totalGoals")) is not int or record["totalGoals"] != len(goals)
+                or type(record.get("goalsCovered")) is not int
+                or record["goalsCovered"] != sum(goal.get("status") == "satisfied" for goal in goals)):
+            return False
+        for goal in goals:
+            identifier = goal.get("goal")
+            description = re.fullmatch(r"assert\(false\) (before|after) (assume\(.*\))", goal.get("description", ""))
+            location = goal.get("sourceLocation", {})
+            if (not isinstance(identifier, str) or not identifier or identifier in identifiers
+                    or description is None or any(key not in location for key in ("file", "function", "line"))):
+                return False
+            identifiers.add(identifier)
+            key = (location["file"], location["function"], location["line"], description[2])
+            pairs.setdefault(key, Counter())[description[1]] += 1
+    return bool(pairs) and all(counts == {"before": 1, "after": 1} for counts in pairs.values())
+
+
+CASES = {"arbitrary": 0, "tlv255": 1, "tvlv127": 2, "tvlv128": 3,
+         "tvlv128-tv": 4, "duplicate-smoke": 5}
+UPSTREAM = ROOT / "build/upstream/source"
+
+
+def matrix_configurations() -> list[dict]:
+    configurations = []
+    for profile in ("tlv8", "ns-ipv4"):
+        for bound in (8, 16):
+            for target, capacities in (("osmo-one", (1,)), ("osmo-sequence", (1, 2))):
+                configurations.extend(dict(target=target, profile=profile, bound=bound,
+                                           capacity=k, case="arbitrary") for k in capacities)
+    for target in ("osmo-one", "osmo-sequence"):
+        for profile, case, bound in (("tlv8", "tlv255", 257), ("ns-ipv4", "tvlv127", 129),
+                                     ("ns-ipv4", "tvlv128", 131)):
+            configurations.append(dict(target=target, profile=profile, case=case, bound=bound, capacity=1))
+    configurations.append(dict(target="osmo-sequence", profile="ns-ipv4", case="tvlv128-tv", bound=133, capacity=1))
+    configurations.extend(dict(target="osmo-sequence", profile="tlv8", case="duplicate-smoke", bound=8, capacity=k)
+                          for k in (1, 2))
+    return configurations
+
+
+def validate_configuration(config: dict) -> None:
+    target, profile, case = config["target"], config["profile"], config["case"]
+    if target == "baseline" and (profile != "tlv8" or case != "arbitrary" or config["capacity"] != 1):
+        raise ValueError("baseline requires tlv8/arbitrary/capacity1")
+    if case.startswith("tvlv") and profile != "ns-ipv4":
+        raise ValueError("TvLV cases require ns-ipv4")
+    if case in ("tlv255", "duplicate-smoke") and profile != "tlv8":
+        raise ValueError("TLV255 and duplicate-smoke require tlv8")
+    if case in ("tvlv128-tv", "duplicate-smoke") and target != "osmo-sequence":
+        raise ValueError("this directed case requires osmo-sequence")
+    minimum = {"arbitrary": 0, "tlv255": 257, "tvlv127": 129, "tvlv128": 131,
+               "tvlv128-tv": 133, "duplicate-smoke": 8}[case]
+    if config["bound"] < minimum:
+        raise ValueError(f"{case} requires bound >= {minimum} to include its intended domain")
+
+
+def source_inputs(target: str, source: Path = UPSTREAM) -> list[Path]:
+    if target == "baseline":
+        return [ROOT / name for name in INPUTS]
+    inputs = [source / "src/gsm/tlv_parser.c", source / "src/gb/gprs_ns2.c",
+              ROOT / "src/upstream_config.c", ROOT / "verification/reference.c",
+              ROOT / "verification/upstream_harness.c", ROOT / "include/study.h",
+              ROOT / "include/reference.h", ROOT / "config/upstream.lock.json",
+              ROOT / "build/upstream/normal/config.h"]
+    for directory in (source / "include", source / "src", ROOT / "build/upstream/normal/include"):
+        inputs.extend(sorted(directory.rglob("*.h")))
+    return list(dict.fromkeys(inputs))
+
+
+def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
+            profile: str = "tlv8", capacity: int = 1, case: str = "arbitrary",
+            source: Path = UPSTREAM) -> list[str]:
+    if target == "baseline":
+        argv = [cbmc, str(ROOT / "src/tlv.c"), str(ROOT / "verification/harness.c"),
+                "-I", str(ROOT / "include"), "--function", "harness", "--c11",
+                "--arch", "arm64", "--os", "macos", "--unwind", "17"]
+    else:
+        argv = [cbmc, str(source / "src/gsm/tlv_parser.c"), str(ROOT / "src/upstream_config.c"),
+                str(ROOT / "verification/reference.c"), str(ROOT / "verification/upstream_harness.c")]
+        for include in (ROOT / "include", source / "include", ROOT / "build/upstream/normal",
+                        ROOT / "build/upstream/normal/include", Path("/usr/include")):
+            argv += ["-I", str(include)]
+        argv += ["--function", "harness_one" if target == "osmo-one" else "harness_sequence",
+                 "--gcc", "--c11", "--arch", "arm64", "--os", "linux", "--drop-unused-functions",
+                 f"-DSTUDY_PROFILE={int(profile == 'ns-ipv4')}", f"-DCAPACITY={capacity}",
+                 f"-DBOUNDARY_CASE={CASES[case]}",
+                 f'-DSTUDY_NS_SOURCE="{source / "src/gb/gprs_ns2.c"}"',
+                 "--unwind", str(bound + 1), "--unwindset", "on_dso_load_tlv.0:257,on_dso_load_tlv.1:257,on_dso_load_study_tlv8.0:257,"
+                 f"tlv_parse2.0:{capacity + 1},tlv_parse2.1:{capacity + 1},"
+                 f"tlv_parse2.2:{capacity + 1},tlv_parse2.3:{capacity + 1},"
+                 f"tlv_parse2.4:{bound // 2 + 1},reference_sequence.0:{bound // 2 + 1}"]
+    argv += [f"-DMAX_INPUT={bound}", "--json-ui"]
     if mode == "verify":
         argv += ["--bounds-check", "--pointer-check", "--pointer-overflow-check",
                  "--signed-overflow-check", "--unsigned-overflow-check",
@@ -56,13 +164,16 @@ def command(mode: str, bound: int, cbmc: str) -> list[str]:
             argv.append("-DENABLE_COVERAGE")
         else:
             argv.append("--no-built-in-assertions")
-        argv += ["--cover", "cover" if mode == "cover" else "assume",
-                 "--no-unwinding-assertions"]
+        argv += ["--cover", "cover" if mode == "cover" else "assume", "--no-unwinding-assertions"]
     return argv
 
 
+def rss_bytes(peak: int, system: str | None = None) -> int:
+    return peak * 1024 if (system or platform.system()) == "Linux" else peak
+
+
 def measure(argv: list[str], stdout: Path, stderr: Path, timeout: float) -> dict:
-    """Reap exactly this child and retain per-child resource use (Darwin RSS bytes)."""
+    """Reap exactly this child; normalize Darwin bytes and Linux KiB RSS."""
     def alarm_handler(signum, frame):
         raise TimeoutError("CBMC timeout")
 
@@ -88,51 +199,160 @@ def measure(argv: list[str], stdout: Path, stderr: Path, timeout: float) -> dict
     return {"exitcode": process.returncode, "timeout": timed_out,
             "wall_seconds": time.monotonic() - started,
             "user_seconds": usage.ru_utime, "system_seconds": usage.ru_stime,
-            "peak_rss_bytes": usage.ru_maxrss}
+            "peak_rss_bytes": rss_bytes(usage.ru_maxrss)}
 
 
 def output(argv: list[str]) -> str:
     return subprocess.check_output(argv, cwd=ROOT, text=True).strip()
 
 
+def unique_destination(category: str) -> Path:
+    destination = ROOT / "results" / category / (time.strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:10])
+    destination.mkdir(parents=True)
+    return destination
+
+
+def upstream_commit() -> str:
+    return json.loads((ROOT / "config/upstream.lock.json").read_text())["libosmocore"]["commit"]
+
+
+def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
+                      destination: Path, source: Path = UPSTREAM) -> dict:
+    validate_configuration(config)
+    target = config["target"]
+    argv = command(mode, config["bound"], cbmc, target=target, profile=config["profile"],
+                   capacity=config["capacity"], case=config["case"], source=source)
+    name = "-".join(str(config[key]) for key in ("target", "profile", "bound", "capacity", "case"))
+    log = destination / f"{name}.json"
+    run = {**config, "mode": mode, "argv": argv,
+           "unwind": 17 if target == "baseline" else config["bound"] + 1,
+           "unwindset": None if target == "baseline" else argv[argv.index("--unwindset") + 1],
+           "model": {"arch": "arm64", "os": "macos" if target == "baseline" else "linux"},
+           "source": str(source.resolve()) if target != "baseline" else "baseline",
+           "sha256": {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in source_inputs(target, source)},
+           **measure(argv, log, log.with_suffix(".stderr"), timeout)}
+    counts = {}
+    names = None
+    if run["timeout"]:
+        verdict = "unresolved"
+    else:
+        try:
+            data = json.loads(log.read_text())
+        except json.JSONDecodeError:
+            verdict = "unresolved"
+        else:
+            goals = None
+            if mode == "cover" and target != "baseline":
+                names = observed_cover_names(data, target)
+                expected = cover_goal_names(target, config["profile"], config["capacity"], config["case"])
+                goals = set(names)
+            verdict, counts = evaluate(mode, data, run["exitcode"], expected_goals=goals)
+            if mode == "cover" and target != "baseline" and set(names.values()) != expected:
+                verdict = "unresolved"
+    if mode == "cover":
+        run["named_goals"] = ({f"harness.coverage.{i}": name for i, name in enumerate(GOALS, 1)}
+                              if target == "baseline" else names or {})
+    run.update(verdict=verdict, status_counts=counts, log=str(log.relative_to(ROOT)))
+    return run
+
+
+def observed_cover_names(data: list, target: str) -> dict[str, str]:
+    """Resolve COV goals using their actual source location after preprocessing."""
+    function = "harness_one" if target == "osmo-one" else "harness_sequence"
+    lines = (ROOT / "verification/upstream_harness.c").read_text().splitlines()
+    names = {}
+    for record in data:
+        for goal in record.get("goals", []):
+            location = goal.get("sourceLocation", {})
+            if location.get("function") != function or Path(location.get("file", "")).name != "upstream_harness.c":
+                continue
+            index = int(location["line"]) - 2
+            if 0 <= index < len(lines):
+                label = lines[index].strip()
+                if label.startswith("cover_") and label.endswith(":"):
+                    names[goal["goal"]] = label[:-1]
+    return names
+
+
+def cover_goal_names(target: str, profile: str, capacity: int, case: str) -> set[str]:
+    function = "harness_one" if target == "osmo-one" else "harness_sequence"
+    if target == "osmo-one":
+        labels = ["call", "return", "success"]
+        if case == "arbitrary":
+            labels.append("header")
+        labels.append("value")
+        if profile == "ns-ipv4" and case == "arbitrary":
+            labels.append("unknown")
+        if case == "arbitrary":
+            labels += ["empty_null", "empty_nonnull", "zero", "nonzero", "suffix"]
+            if profile == "ns-ipv4":
+                labels += ["long_header", "short_tvlv", "long_tvlv", "fixed", "tv", "ipv4"]
+    else:
+        labels = ["call", "return", "success"]
+        if case == "arbitrary":
+            labels += ["header", "value"]
+            if profile == "ns-ipv4":
+                labels.append("unknown")
+            labels += ["empty_null", "empty_nonnull", "one", "first_error", "prefix_error", "multiple"]
+            if profile == "ns-ipv4":
+                labels.append("mixed")
+        if case in ("arbitrary", "duplicate-smoke"):
+            labels.append("duplicate")
+            if case == "arbitrary" or capacity == 1:
+                labels.append("dropped")
+            if capacity == 2:
+                labels.append("second_slot")
+        if case in ("tlv255", "tvlv127", "tvlv128", "tvlv128-tv"):
+            labels.append("truncated")
+    return {f"cover_{function.removeprefix('harness_')}_{label}" for label in labels}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("verify", "cover", "assumptions"))
     parser.add_argument("--cbmc", default="cbmc")
-    parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--target", choices=("baseline", "osmo-one", "osmo-sequence"), default="baseline")
+    parser.add_argument("--profile", choices=("tlv8", "ns-ipv4"), default="tlv8")
+    parser.add_argument("--bounds", type=int, nargs="+", default=[8, 16])
+    parser.add_argument("--capacity", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--case", choices=tuple(CASES), default="arbitrary")
+    parser.add_argument("--matrix", action="store_true")
+    parser.add_argument("--source", type=Path, default=UPSTREAM)
     args = parser.parse_args()
-    if not 0 < args.timeout < float("inf"):
-        parser.error("--timeout must be positive finite seconds")
+    if not 0 < args.timeout < float("inf") or any(not 0 <= bound <= 65535 for bound in args.bounds):
+        parser.error("timeout must be positive finite seconds; bounds must be 0..65535")
+    configurations = matrix_configurations() if args.matrix else [
+        dict(target=args.target, profile=args.profile, capacity=args.capacity, case=args.case, bound=bound)
+        for bound in args.bounds]
+    for config in configurations:
+        try:
+            validate_configuration(config)
+        except ValueError as error:
+            parser.error(str(error))
     metadata = {
+        "tool_sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                        for path in (Path(__file__), ROOT / "scripts/replay_counterexample.py")},
         "cbmc": output([args.cbmc, "--version"]),
-        "clang": output([os.environ.get("CC", "clang"), "--version"]),
+        "compiler": output([os.environ.get("CC", "cc"), "--version"]),
         "python": sys.version, "os": platform.platform(), "arch": platform.machine(),
         "git_head": output(["git", "rev-parse", "HEAD"]),
         "git_dirty": bool(output(["git", "status", "--porcelain"])),
-        "sha256": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-                   for name in INPUTS},
+        "upstream_commit": upstream_commit() if any(c["target"] != "baseline" for c in configurations) else None,
+        "timeout_seconds": args.timeout,
     }
-    destination = ROOT / "results/week1"
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = unique_destination("cbmc-" + args.mode)
+    (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     runs = []
-    for bound in (8, 16):
-        log = destination / f"{args.mode}-{bound}.json"
-        argv = command(args.mode, bound, args.cbmc)
-        run = {"bound": bound, "unwind": 17, "argv": argv,
-               **measure(argv, log, log.with_suffix(".stderr"), args.timeout)}
-        if run["timeout"]:
-            verdict, counts = "unresolved", {}
-        else:
-            verdict, counts = evaluate(args.mode, json.loads(log.read_text()), run["exitcode"])
-        if args.mode == "cover":
-            run["named_goals"] = {f"harness.coverage.{index}": name
-                                  for index, name in enumerate(GOALS, 1)}
-        run.update(verdict=verdict, status_counts=counts, log=str(log.relative_to(ROOT)))
+    for config in configurations:
+        run = run_configuration(args.mode, config, cbmc=args.cbmc, timeout=args.timeout,
+                                destination=destination, source=args.source)
         runs.append(run)
-        print(f"{args.mode} N={bound}: {verdict} {counts}; "
-              f"{run['wall_seconds']:.3f}s RSS={run['peak_rss_bytes']} bytes; {run['log']}")
-    (destination / f"{args.mode}-summary.json").write_text(
-        json.dumps({"metadata": metadata, "runs": runs}, indent=2) + "\n")
+        (destination / "summary.json").write_text(json.dumps({"metadata": metadata, "runs": runs}, indent=2) + "\n")
+        print(f"{args.mode} {run['target']} {run['profile']} N={run['bound']} K={run['capacity']} "
+              f"{run['case']}: {run['verdict']} {run['status_counts']}; "
+              f"{run['wall_seconds']:.3f}s RSS={run['peak_rss_bytes']} bytes; {run['log']}", flush=True)
     return int(any(run["verdict"] != "passed" for run in runs))
 
 
