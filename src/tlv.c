@@ -1,6 +1,6 @@
 #include "tlv.h"
 
-struct tlv_result tlv_parse_one(const uint8_t *input, size_t input_len)
+struct tlv_result baseline_tlv_parse_one(const uint8_t *input, size_t input_len)
 {
     struct tlv_result result = {0};
 

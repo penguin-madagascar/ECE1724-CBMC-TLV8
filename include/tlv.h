@@ -19,6 +19,6 @@ struct tlv_result {
 };
 
 /* input_len > 0 requires input_len readable bytes; NULL is allowed at zero. */
-struct tlv_result tlv_parse_one(const uint8_t *input, size_t input_len);
+struct tlv_result baseline_tlv_parse_one(const uint8_t *input, size_t input_len);
 
 #endif

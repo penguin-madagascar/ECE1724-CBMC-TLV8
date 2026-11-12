@@ -18,7 +18,7 @@ static void expect(const char *name, const uint8_t *input, size_t input_len,
                    enum tlv_status status, uint8_t type, uint8_t length,
                    size_t offset, size_t consumed)
 {
-    struct tlv_result result = tlv_parse_one(input, input_len);
+    struct tlv_result result = baseline_tlv_parse_one(input, input_len);
 
     check(result.status == status, name, "status");
     check(result.record.type == type, name, "type");

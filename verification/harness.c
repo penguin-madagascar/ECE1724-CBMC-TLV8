@@ -42,7 +42,7 @@ void harness(void)
 
 cover_parser_call:
     COVER(1 == 1);
-    struct tlv_result result = tlv_parse_one(input, len);
+    struct tlv_result result = baseline_tlv_parse_one(input, len);
 cover_normal_return:
     COVER(1 == 1);
 
