@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "platform": "linux/arm64",
+  "ubuntu": "ubuntu:24.04@sha256:c92376659a7f14cc1f51615d73c9f4b7d8e18d59f370e02b4ed683ab4485c66c",
+  "cbmc": {
+    "version": "6.11.0",
+    "url": "https://github.com/diffblue/cbmc/releases/download/cbmc-6.11.0/ubuntu-24.04-arm64-cbmc-6.11.0-Linux.deb",
+    "sha256": "9eb8f41a7dcda8eac6338b8367d77831431f767691e4535209925bd85e315ae7"
+  },
+  "libosmocore": {
+    "version": "1.14.2",
+    "commit": "73fed749b1e0ccb8f55226adab0f023561e51ed3",
+    "url": "https://codeload.github.com/osmocom/libosmocore/tar.gz/73fed749b1e0ccb8f55226adab0f023561e51ed3",
+    "sha256": "55d815e46a7fcd40c1a130bca9baf355a81ccd537362498dd00a119893f0c7aa"
+  }
+}
