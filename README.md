@@ -57,6 +57,7 @@ experimental results. The image can be reused after cleaning.
 
 ## Contracts and evidence
 
+- [Measured original-parser results and unresolved limits](docs/osmocom-results.md)
 - [Upstream encoding, API contracts, and verification scope](docs/upstream-contract.md)
 - [Implementation plan and acceptance](docs/implementation-plan.md)
 - [Week 1 baseline format and independent reference relation](docs/format.md)
@@ -75,6 +76,12 @@ Every proof checks all emitted safety, contract, and unwinding assertions.
 Results record source hashes, upstream revision, model, bounds, tool versions,
 commands, runtime, CPU use, and peak memory in unique run directories. Linux
 measurements and the historical macOS measurements are reported separately.
+
+The replay script also supports `--extract` for a recorded failed CBMC trace,
+with `--property`, `--target`, `--profile`, and `--output` selecting its case.
+Run `python3 scripts/replay_counterexample.py --help` for the complete interface;
+host-side JSON extraction requires Python 3.10+. Replaying the resulting ordinary
+case through `make replay` uses the actual sanitized library in the container.
 
 ## Upstream source and licensing
 

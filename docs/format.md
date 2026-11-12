@@ -46,7 +46,7 @@ The parser allocates no heap memory, copies no payload, and does not mutate the 
 
 There is no output-capacity argument because the function returns one result by value. A future sequence layer that stores a bounded array of records must define and enforce its own output-capacity contract.
 
-A whole-sequence caller begins at position zero, calls only while bytes remain, advances only after `TLV_OK` with positive `consumed`, and stops at the first error. Reaching the input length means successful completion. This accepts an empty sequence without calling the function; calling `tlv_parse_one` on empty input still returns `TLV_TRUNCATED_HEADER`.
+A whole-sequence caller begins at position zero, calls only while bytes remain, advances only after `TLV_OK` with positive `consumed`, and stops at the first error. Reaching the input length means successful completion. This accepts an empty sequence without calling the function; calling `baseline_tlv_parse_one` on empty input still returns `TLV_TRUNCATED_HEADER`.
 
 ## Independent reference relation
 
@@ -63,6 +63,9 @@ For a single-record call, the independent reference says HEADER iff `n < 2`; oth
 Reference checks must derive expected boundaries and decoded fields directly from these definitions. They must not call the parser, reuse its helpers, or use its returned `consumed` as the expected boundary.
 
 ## Choice and feasibility
+
+The table records the Week 1 baseline decision. The primary existing-parser
+study now uses Osmocom, as specified in [upstream-contract.md](upstream-contract.md).
 
 | Candidate | Relevant behavior | Decision |
 |---|---|---|
