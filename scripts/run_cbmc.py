@@ -331,6 +331,8 @@ def main() -> int:
             validate_configuration(config)
         except ValueError as error:
             parser.error(str(error))
+    memory_limit_file = Path("/sys/fs/cgroup/memory.max")
+    memory_limit = memory_limit_file.read_text().strip() if memory_limit_file.is_file() else "max"
     metadata = {
         "tool_sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                         for path in (Path(__file__), ROOT / "scripts/replay_counterexample.py")},
@@ -341,6 +343,7 @@ def main() -> int:
         "git_dirty": bool(output(["git", "status", "--porcelain"])),
         "upstream_commit": upstream_commit() if any(c["target"] != "baseline" for c in configurations) else None,
         "timeout_seconds": args.timeout,
+        "container_memory_limit_bytes": int(memory_limit) if memory_limit.isdigit() else None,
     }
     destination = unique_destination("cbmc-" + args.mode)
     (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")

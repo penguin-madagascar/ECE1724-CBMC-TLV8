@@ -1,67 +1,86 @@
-# TLV8 Parser Verification with CBMC
+# Osmocom TLV Parser Verification with CBMC
 
 ECE1724H final project: **Memory Safety and Format Conformance: A CBMC
 Study of Multi-Record Binary Parsing**.
 
-The project studies a small C11 parser for a project-defined, flat TLV8
-format: one type byte, one payload-length byte, then that many payload
-bytes. Decoded records refer to the input by offset without copying values.
-
-## Week 1: November 2–8, 2026
-
-Establish the format and API contracts, implement a minimal single-record
-baseline, and build a reproducible basic CBMC harness. Later milestones
-expand single-record verification, study record sequences and seeded faults,
-and prepare the evaluation and final presentation.
-
-Source, specifications, tests, and build configuration are tracked in Git.
-Generated executables and raw experimental logs are ignored.
+The main subject is the existing libosmocore 1.14.2 TLV parser, pinned to
+commit `73fed749b1e0ccb8f55226adab0f023561e51ed3`. The study checks the original
+single-record and sequence APIs against independent encoding rules, using both
+uniform TLV8 and Osmocom's real NS IPv4 configuration. The small self-authored
+TLV8 parser remains an independently runnable baseline.
 
 ## Run the checks
 
-The baseline targets Apple Silicon macOS with Clang, Make, Python 3.10 or
-newer, and CBMC. Install CBMC with Homebrew if needed:
+Docker is the only host dependency for the upstream study. The pinned Ubuntu
+24.04 ARM64 image installs CBMC 6.11.0 and the upstream build tools. On Apple
+Silicon it runs natively. Initial execution downloads the verified toolchain and
+complete upstream source, then builds ordinary and ASan/UBSan library prefixes:
 
 ```sh
-brew install cbmc
 make check
 ```
 
-The Makefile also exposes individual checks:
+`make check` runs native regressions, Python tooling tests, and bounded proof
+smoke checks. `make evaluate` runs the original parser's proof, coverage, and
+assumption matrix. Each CBMC configuration has a 120-second limit; override it
+with `make evaluate TIMEOUT=240`. A timeout is reported as **unresolved** and
+causes the evaluation command to exit nonzero. The remaining configurations are
+still attempted. A formal counterexample must be replayed and classified
+against the chosen contract before treating it as an upstream defect.
+
+Containers have a 4 GiB memory limit with no additional swap; override it with
+`MEMORY=8g` when reproducing a larger-resource experiment. Process termination
+or incomplete output remains unresolved, and the actual limit is recorded.
 
 ```sh
-make test                 # Native regressions, then AddressSanitizer + UBSan
-make test-runner          # Experiment-verdict regression tests
-make verify-smoke         # Assertions and loop completion, bounds 8 and 16
-make cover-smoke          # All explicit reachability goals, bounds 8 and 16
-make check-assumptions    # Before/after assumption reachability, bounds 8 and 16
+make image                      # Build the pinned ARM64 toolchain image
+make evaluate                   # Original-parser measured study
+make replay CASE=path/to/case.json
 ```
 
-The runner fixes the analysis model to `arm64`/`macos`, C11, and loop
-unwinding 17. Proof and coverage run separately: the proof requires all
-properties and unwinding assertions to pass; the coverage checks require
-every reported goal to be reachable, even if CBMC itself exits zero.
-The assumption run uses `--no-built-in-assertions` to select only its four
-before/after assumption goals. Library assertions remain enabled and checked
-in the separate proof run.
+The host checkout is mounted read-only in the container, except for ignored
+`build/` and `results/` directories. Source archives and installed libraries stay
+under `build/upstream/`; no host package manager or system library installation
+is needed. Native tests link the corresponding real ordinary or sanitized
+library. CBMC reads the full original source files and generated headers;
+native shared objects are not substitutes for source verification.
 
-Raw JSON output, stderr, exact commands, source hashes, tool versions, and
-per-process wall/CPU/peak-memory measurements are saved under
-`results/week1/`. A timeout is unresolved and causes the check to fail.
-The default per-run limit is 60 seconds; override tools or the limit with
-`make check CC=clang PYTHON=python3 CBMC=cbmc TIMEOUT=120`.
+The original macOS baseline remains available with Clang, Python 3.10+, Make and
+CBMC installed on the host:
 
-`make clean` removes build products while preserving experiment logs.
-The runner uses Python's Unix process/resource interfaces; other hosts
-need an explicit port rather than silently changing the baseline model.
+```sh
+make check-baseline
+```
 
-## Read the study
+`make clean` removes build products and dependency caches, while preserving
+experimental results. The image can be reused after cleaning.
 
-- [Format, API contract, and independent reference relation](docs/format.md)
-- [Approved first-week plan and remaining schedule](docs/week1-plan.md)
-- [First-week results and limits](docs/week1-summary.md)
+## Contracts and evidence
 
-The public API is in `include/tlv.h`, the parser in `src/tlv.c`, native
-regressions in `tests/test_tlv.c`, and CBMC obligations in
-`verification/harness.c`. The format is project-defined; the native maximum
-payload test and the small CBMC bounds are separate kinds of evidence.
+- [Upstream encoding, API contracts, and verification scope](docs/upstream-contract.md)
+- [Implementation plan and acceptance](docs/implementation-plan.md)
+- [Week 1 baseline format and independent reference relation](docs/format.md)
+- [Historical Week 1 results and limits](docs/week1-summary.md)
+
+The main profiles cover ordinary TLV8 and the real NS IPv4 table's TvLV, TV,
+and fixed-size encodings. Sequence output is a zero-copy table indexed by tag:
+the first K occurrences are retained, further occurrences are parsed and dropped,
+and the successful return value counts all records. Initial LV prefixes, IPv6
+fallback, networking, and full protocol-state verification are outside scope.
+
+Small-input experiments leave every existing byte unconstrained. Large length
+boundaries are separate directed experiments with their assumptions recorded.
+Proof and coverage run separately; passing coverage does not establish safety.
+Every proof checks all emitted safety, contract, and unwinding assertions.
+Results record source hashes, upstream revision, model, bounds, tool versions,
+commands, runtime, CPU use, and peak memory in unique run directories. Linux
+measurements and the historical macOS measurements are reported separately.
+
+## Upstream source and licensing
+
+The complete [libosmocore source](https://github.com/osmocom/libosmocore/tree/73fed749b1e0ccb8f55226adab0f023561e51ed3)
+is fetched by its locked commit and archive SHA-256. Original copyright notices
+and `COPYING` remain intact in source and build copies. Parser and NS source
+carry GPL-2.0-or-later terms; linked study programs must be distributed under
+compatible terms. This iteration evaluates the unmodified upstream parser;
+artificial-defect detection experiments are deferred and excluded from checks.
