@@ -3,6 +3,11 @@
 Approved on November 12, 2026. Implement on `main` in small verified commits;
 do not push. The submitted proposal and Week 1 historical results stay unchanged.
 
+Scope update on November 12: the user deferred all artificial-defect experiments.
+This implementation delivers original-parser builds, proofs, coverage, ordinary
+regression replay, and measured reporting. Deferred drafts remain Git-ignored;
+they are not executed, committed, or part of default checks or acceptance.
+
 ## Deliverables
 
 1. Build complete libosmocore 1.14.2 in an Ubuntu 24.04 Linux ARM64 Docker
@@ -18,15 +23,15 @@ do not push. The submitted proposal and Week 1 historical results stay unchanged
 4. Extend measured proof, cover, and assumption checks. Run full-byte-domain
    input bounds 8 and 16, plus directed TLV255 and TvLV127/128 boundaries.
    Default to 120 seconds per configuration; report timeouts as unresolved.
-5. Extract explicit CBMC input markers into replayable cases. Evaluate three
-   isolated mutations: short-header check, consumed length, duplicate overwrite.
-   Require original proofs and replay checks before counting a mutation killed.
+5. Extract explicit CBMC input markers into replayable cases for naturally
+   observed original-parser counterexamples and ordinary regression fixtures.
+   Artificial-defect experiments from the initial plan are deferred.
 
 ## Acceptance
 
 `make check` covers native/sanitized regressions, Python tooling, and bounded
-smoke checks. `make evaluate` runs the complete measured matrix and mutation
-suite. Store raw evidence under ignored `results/` with unique run identifiers;
+smoke checks. `make evaluate` runs the complete original-parser measured matrix.
+Store raw evidence under ignored `results/` with unique run identifiers;
 track reviewed regression fixtures and a source-backed measured report.
 
 Native tests link the actual built libraries. CBMC reads complete original

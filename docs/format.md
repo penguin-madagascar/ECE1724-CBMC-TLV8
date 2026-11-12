@@ -1,6 +1,6 @@
 # TLV8 format and parser contract
 
-This document defines the project's own TLV8 format. It is the normative reference for the self-authored C parser and its verification obligations; it does not claim DHCP, GSM, or another external standard's conformance.
+This document defines the project's own TLV8 baseline format. It is the normative reference for the self-authored C parser and its verification obligations; it does not claim DHCP, GSM, or another external standard's conformance. The primary existing-parser study is specified in [upstream-contract.md](upstream-contract.md). The baseline function is now named `baseline_tlv_parse_one` to coexist with the upstream API; its behavior is unchanged.
 
 ## Wire format
 
@@ -27,7 +27,7 @@ struct tlv_result {
     size_t consumed;
 };
 
-struct tlv_result tlv_parse_one(const uint8_t *input, size_t input_len);
+struct tlv_result baseline_tlv_parse_one(const uint8_t *input, size_t input_len);
 ```
 
 `uint8_t` and `size_t` are provided by `<stdint.h>` and `<stddef.h>`. This is a single-record API; a complete first record may have an arbitrary suffix.
