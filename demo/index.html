@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="交互探索 TLV 记录边界、重复 Tag 保留规则与 Osmocom 解析器的有界验证结果。">
+  <title>TLV Lab · 解析与验证</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231d4363'/%3E%3Cpath d='M10 12h20M10 20h12M10 28h20' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script src="parser.js" defer></script>
+  <script src="evidence.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#explorer">跳到交互演示</a>
+  <header class="site-header wrap">
+    <a class="brand" href="#top" aria-label="TLV Lab 首页"><span class="brand-mark" aria-hidden="true">[t]</span><strong>TLV Lab</strong><span class="brand-divider"></span><span>ECE1724H</span></a>
+    <nav aria-label="页面导航"><a href="#explorer">解析实验台</a><a href="#evidence">验证结果</a><span class="offline"><span aria-hidden="true">●</span> 离线可用</span></nav>
+  </header>
+
+  <main id="top" class="wrap">
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">MEMORY SAFETY / FORMAT CONFORMANCE</p><h1 id="page-title">看懂字节，读懂验证。</h1><p class="lead">探索 TLV 记录边界、重复 Tag 保留规则，以及真实解析器的有界验证结果。</p></div>
+      <div class="subject"><span class="subject-label">研究对象</span><strong>Osmocom <span>libosmocore 1.14.2</span></strong><code>73fed749b1e0</code></div>
+    </section>
+
+    <section id="explorer" class="lab panel" aria-labelledby="explorer-title">
+      <div class="panel-heading"><div><p class="eyebrow">INTERACTIVE EXPLORER</p><h2 id="explorer-title">解析实验台</h2></div><span class="label-chip">格式规则演示</span></div>
+      <div class="lab-layout">
+        <form id="input-form" class="controls">
+          <div class="select-grid"><label>编码配置<select id="profile"><option value="tlv8">TLV8 · 全部 Tag</option><option value="ns-ipv4">NS IPv4 · 混合编码</option></select></label><label>解析方式<select id="mode"><option value="sequence">完整序列</option><option value="one">单条记录</option></select></label></div>
+          <fieldset class="capacity-field"><legend>每个 Tag 保留容量</legend><div class="segmented"><label><input type="radio" name="capacity" value="1" checked><span>K = 1</span></label><label><input type="radio" name="capacity" value="2"><span>K = 2</span></label></div></fieldset>
+          <div><p class="field-label">选择示例</p><div id="presets" class="presets" aria-label="输入示例"></div></div>
+          <label for="hex-input">十六进制输入 <span class="field-hint">可直接编辑</span></label>
+          <textarea id="hex-input" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="hex-help input-error">2A 01 0B 2A 01 16 2A 01 21</textarea>
+          <p id="hex-help" class="help">每两位表示一个字节；允许空白分隔，最多 512 字节。</p>
+          <p id="input-error" class="input-error" role="alert" hidden></p>
+          <div class="input-actions"><button class="primary" type="submit">解析输入 <span aria-hidden="true">↗</span></button><button id="truncate" class="secondary" type="button">删除末字节</button></div>
+          <div class="model-note"><span aria-hidden="true">ⓘ</span><p>按项目格式契约计算的浏览器教学模型。此处不会运行上游 C 解析器或 CBMC。</p></div>
+        </form>
+
+        <div class="workspace">
+          <div class="workspace-toolbar"><div class="status-line" role="status" aria-live="polite"><span id="parse-status" class="status passed">解析成功</span><span id="parse-description"></span></div><span id="byte-count" class="mono"></span></div>
+          <div class="memory-heading"><h3>输入字节</h3><div class="legend" aria-label="字节颜色图例"><span><i class="tag"></i>Tag</span><span><i class="length"></i>Length</span><span><i class="value"></i>Value</span><span><i class="unread"></i>未解析</span></div></div>
+          <div id="byte-grid" class="byte-grid" aria-label="输入字节及其角色"></div>
+          <p id="selection-note" class="selection-note"></p>
+          <div class="result-grid">
+            <section class="record-section" aria-labelledby="records-title"><div class="subheading"><h3 id="records-title">记录边界</h3><span id="record-count" class="small-meta"></span></div><div id="records" class="records"></div></section>
+            <section class="retention-section" aria-labelledby="retention-title"><div class="subheading"><h3 id="retention-title">保留的 Value</h3><span id="capacity-label" class="small-meta">K = 1</span></div><div id="retained" class="retained"></div><p id="retention-note" class="help"></p></section>
+          </div>
+          <div id="contract-explanation" class="contract-explanation"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="evidence" class="evidence-section" aria-labelledby="evidence-title">
+      <div class="section-heading"><div><p class="eyebrow">RECORDED EXPERIMENTS</p><h2 id="evidence-title">验证到了哪里？</h2><p>实验快照来自已记录的 Linux ARM64 测量；与上方可编辑输入相互独立。</p></div><button id="download-evidence" class="secondary" type="button">下载数据 ↓</button></div>
+      <div id="study-summary" class="study-summary"></div>
+      <div class="evidence-layout">
+        <div class="panel evidence-table-panel">
+          <div class="evidence-toolbar"><fieldset class="filters"><legend class="sr-only">筛选实验类型</legend><button type="button" data-filter="verify" aria-pressed="true">安全与契约证明</button><button type="button" data-filter="cover" aria-pressed="false">路径覆盖</button><button type="button" data-filter="assumptions" aria-pressed="false">假设可达性</button></fieldset><span id="shown-count" class="small-meta"></span></div>
+          <div class="table-scroll"><table><caption class="sr-only">代表性实验结果；点击配置名称查看原始来源</caption><thead><tr><th scope="col">配置 / 输入范围</th><th scope="col">结果</th><th scope="col">属性 / 目标</th><th scope="col">耗时</th></tr></thead><tbody id="evidence-rows"></tbody></table></div>
+          <p id="evidence-mode-note" class="table-note"></p>
+        </div>
+        <aside class="panel cost-panel" aria-labelledby="cost-title"><div class="subheading"><h3 id="cost-title">这次验证的成本</h3><span id="cost-mode" class="small-meta"></span></div><p class="help">点击左侧配置，查看单次实验测量。</p><h4 id="cost-label"></h4><div class="cost-metric"><div><span>运行时间</span><strong id="cost-time"></strong></div><div class="meter"><span id="time-bar"></span></div><p>每项预算 120 秒</p></div><div class="cost-metric"><div><span>峰值内存</span><strong id="cost-memory"></strong></div><div class="meter memory-meter"><span id="memory-bar"></span></div><p>容器上限 4 GiB · 无额外 swap</p></div><p id="cost-note" class="cost-note"></p><details><summary>实验来源与版本</summary><dl id="provenance" class="provenance"></dl></details></aside>
+      </div>
+      <p id="scope-note" class="scope-note"></p>
+    </section>
+    <footer><span>ECE1724H · Memory safety &amp; format conformance</span><span>教学模型 + 已记录实验 · 2026-11-12</span></footer>
+  </main>
+  <noscript><p class="wrap">请启用 JavaScript，以使用交互解析和查看实验快照。</p></noscript>
+</body>
+</html>

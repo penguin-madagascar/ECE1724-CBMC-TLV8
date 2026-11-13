@@ -28,15 +28,23 @@ Files: `demo/parser.js`, `tests/test_demo.cjs`.
 
 Files: `demo/index.html`, `demo/styles.css`, `demo/app.js`, `demo/evidence.js`, `README.md`, `Makefile`.
 
-- [ ] Copy a small source-attributed selection of the reviewed report's actual runs into `TlvEvidence.runs`.
-- [ ] Render editable hex, presets, record selection, byte roles, retention slots, and model errors.
-- [ ] Render filterable proof/coverage/assumption results with runtime, memory, and per-run provenance.
-- [ ] Provide offline opening and a loopback-only `make demo` server without changing existing check dependencies.
-- [ ] Check browser interactions and responsive layout, then run existing tooling tests and LF checks.
-- [ ] Review and commit the finished page and usage documentation.
+- [x] Copy a small source-attributed selection of the reviewed report's actual runs into `TlvEvidence.runs`.
+- [x] Render editable hex, presets, record selection, byte roles, retention slots, and model errors.
+- [x] Render filterable proof/coverage/assumption results with runtime, memory, and per-run provenance.
+- [x] Provide offline opening and a loopback-only `make demo` server without changing existing check dependencies.
+- [x] Check browser interactions and responsive layout, then run existing tooling tests and LF checks.
+- [x] Review and commit the finished page and usage documentation.
 
 ## Verification
 
 Model contract checks: `node --test tests/test_demo.cjs`.
 Existing tooling checks: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'`.
 Browser checks: normal/empty/malformed input, K=1/2, truncation, NS presets, result filters, evidence details, desktop and narrow layout.
+
+Verified: 25 model tests and 44 existing Python tests; all 12 snapshots match
+their original summary fields, and complete matrix totals match all 63 runs.
+Browser interactions, JSON download, and layouts at 320/768/1024/1440 px pass;
+no warning/error console messages were recorded. Static inspection confirms
+all page assets are local and no network APIs are used. The preview browser's
+URL policy blocks `file:` navigation, so direct file-mode execution was not
+browser-tested; HTTP preview uses the same static files.

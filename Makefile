@@ -3,6 +3,7 @@ CC = clang
 endif
 PYTHON ?= python3
 CBMC ?= cbmc
+DEMO_PORT ?= 8080
 TIMEOUT ?= 120
 CFLAGS = -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude
 SOURCES = src/tlv.c tests/test_tlv.c
@@ -31,12 +32,18 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 	-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory \
 	-e GIT_CONFIG_VALUE_0=/workspace $(IMAGE)
 
-.PHONY: test test-runner verify-smoke cover-smoke check-assumptions \
+.PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream check-container check \
 	evaluate-container evaluate replay-container replay clean
 
 build:
 	mkdir -p build
+
+demo:
+	$(PYTHON) -m http.server $(DEMO_PORT) --bind 127.0.0.1 --directory demo
+
+test-demo:
+	node --test tests/test_demo.cjs
 
 $(BASELINE_BUILD):
 	mkdir -p $@

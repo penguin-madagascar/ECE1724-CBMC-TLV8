@@ -9,6 +9,21 @@ single-record and sequence APIs against independent encoding rules, using both
 uniform TLV8 and Osmocom's real NS IPv4 configuration. The small self-authored
 TLV8 parser remains an independently runnable baseline.
 
+## Interactive local demo
+
+Open [demo/index.html](demo/index.html) directly in a browser; it works offline
+without installation. Alternatively, run `make demo` and visit
+`http://127.0.0.1:8080` (`make demo DEMO_PORT=8081` changes the port).
+
+The page visualizes TLV8 and NS IPv4 records, single-record versus sequence
+behavior, truncation, and per-tag K=1/2 retention. Its JavaScript teaching model
+explains the format contract; it does not execute the upstream C library or
+CBMC. The independent experiment section contains 12 source-attributed snapshots
+from the [measured report](docs/osmocom-results.md), including unresolved results
+and the full matrix totals. It does not measure the editable input. No external
+scripts, fonts, or network requests are needed. `make test-demo` runs the model's
+contract tests using Node.js, which is optional for the existing C/Python checks.
+
 ## Run the checks
 
 Docker is the only host dependency for the upstream study. The pinned Ubuntu
