@@ -50,7 +50,7 @@ or incomplete output remains unresolved, and the actual limit is recorded.
 ```sh
 make image                      # Build the pinned ARM64 toolchain image
 make evaluate                   # Original-parser measured study
-make evaluate-week3             # Sequence study: 8 GiB, 600 seconds per process
+make evaluate-week3             # Sequence study: 8 GiB, 600 seconds per job
 make replay CASE=path/to/case.json
 ```
 
@@ -63,9 +63,9 @@ Empty NULL and non-NULL objects are separate partitions. The study starts with
 N=8 and aims for N=16; a smaller proven prefix is reported explicitly.
 
 `make evaluate-week3 WEEK3_MAX_BOUND=6` limits expansion to N=6 while retaining
-the N=8 strategy pilots. `WEEK3_TIMEOUT` changes the per-process timeout from
-600 seconds. Week 3 runs serially with an 8 GiB cgroup limit and no additional
-swap. Its manifest, progress, raw output and metadata are stored in a new ignored
+the N=8 strategy pilots. `WEEK3_TIMEOUT` changes the per-job budget from
+600 seconds; proof and its static property census share this budget. Week 3 runs
+serially with an 8 GiB cgroup limit and no additional swap. Its manifest, progress, raw output and metadata are stored in a new ignored
 `results/week3/` directory. An unresolved result causes a nonzero exit status;
 a formal failure stops the study for investigation and ordinary replay. The
 existing `make check` and `make evaluate` defaults stay at 4 GiB/120 seconds.
@@ -89,6 +89,7 @@ experimental results. The image can be reused after cleaning.
 
 ## Contracts and evidence
 
+- [Week 3 sequence verification results and limits](docs/week3-summary.md)
 - [Measured original-parser results and unresolved limits](docs/osmocom-results.md)
 - [Upstream encoding, API contracts, and verification scope](docs/upstream-contract.md)
 - [Implementation plan and acceptance](docs/implementation-plan.md)
