@@ -61,6 +61,102 @@ static void fixture(const char *name, enum study_profile profile,
     ++cases;
 }
 
+/* Hand-written wire layouts, independent of the reference decoder. */
+struct sequence_record {
+    uint8_t tag;
+    unsigned header;
+    uint16_t length;
+};
+
+static void sequence_prefixes(const char *name, enum study_profile profile,
+    const uint8_t *data, size_t size, const struct sequence_record *records,
+    size_t record_count)
+{
+    for (size_t cut = 0; cut <= size; ++cut) {
+        for (unsigned capacity = 1; capacity <= 2; ++capacity) {
+            struct reference_sequence expected[2][256];
+            struct reference_sequence manual[2][256] = {0};
+            unsigned occurrences[256] = {0};
+            size_t offset = 0;
+            int status = 0;
+            size_t completed = 0;
+            for (size_t i = 0; i < record_count && offset < cut; ++i) {
+                const struct sequence_record *record = &records[i];
+                size_t total = record->header + record->length;
+                if (record->header == 0) {
+                    status = -3;
+                    break;
+                }
+                if (cut - offset < total) {
+                    status = cut - offset < record->header ? -1 : -2;
+                    break;
+                }
+                unsigned slot = occurrences[record->tag]++;
+                if (slot < capacity) {
+                    manual[slot][record->tag].present = true;
+                    manual[slot][record->tag].length = record->length;
+                    manual[slot][record->tag].value_offset = offset + record->header;
+                }
+                offset += total;
+                ++status;
+                ++completed;
+            }
+            for (unsigned slot = 0; slot < capacity; ++slot) {
+                for (unsigned tag = 0; tag < 256; ++tag) {
+                    expected[slot][tag] = reference_sequence(profile, data, cut,
+                                                            (uint8_t)tag, slot);
+                    check(expected[slot][tag].result == status, name);
+                    check(expected[slot][tag].completed_records == completed, name);
+                    check(expected[slot][tag].occurrences == occurrences[tag], name);
+                    if (status < 0)
+                        continue;
+                    check(expected[slot][tag].present == manual[slot][tag].present,
+                          name);
+                    check(expected[slot][tag].length == manual[slot][tag].length,
+                          name);
+                    check(expected[slot][tag].value_offset ==
+                          manual[slot][tag].value_offset, name);
+                }
+            }
+#ifndef REFERENCE_ONLY
+            uint8_t *input = cut ? malloc(cut) : NULL;
+            struct tlv_parsed *parsed = malloc(capacity * sizeof *parsed);
+            check(!cut || input != NULL, "sequence input allocation");
+            check(parsed != NULL, "sequence output allocation");
+            if (cut)
+                memcpy(input, data, cut);
+            int result = tlv_parse2(parsed, (int)capacity,
+                study_definition(profile), input, (int)cut, 0, 0);
+            check(!cut || memcmp(input, data, cut) == 0,
+                  "sequence parse2 input preserved");
+            check(result == status, name);
+            if (result >= 0) {
+                for (unsigned slot = 0; slot < capacity; ++slot) {
+                    for (unsigned tag = 0; tag < 256; ++tag) {
+                        const struct reference_sequence *entry = &expected[slot][tag];
+                        const uint8_t *value = entry->present
+                            ? input + entry->value_offset : NULL;
+                        check(parsed[slot].lv[tag].val == value, name);
+                        check(parsed[slot].lv[tag].len == entry->length, name);
+                    }
+                }
+            }
+            free(parsed);
+            check(study_matches_sequence(profile, input, cut, capacity), name);
+            check(!cut || memcmp(input, data, cut) == 0,
+                  "sequence helper input preserved");
+            if (capacity == 1) {
+                check_tlv_parse(profile, input, cut, name);
+                check(!cut || memcmp(input, data, cut) == 0,
+                      "sequence parse input preserved");
+            }
+            free(input);
+#endif
+            ++cases;
+        }
+    }
+}
+
 int main(void)
 {
     uint8_t empty[1] = {0};
@@ -154,6 +250,32 @@ int main(void)
         mixed, sizeof mixed, 10, 0);
     check(mixed_sequence.result == 2 && mixed_sequence.encoding_mask == 18,
           "mixed short TvLV and TV classification");
-    printf("PASS: %u upstream/reference fixtures plus duplicate checks\n", cases);
+    const uint8_t interleaved[] = {
+        42, 0, 9, 1, 70, 42, 1, 71, 9, 0, 42, 1, 72
+    };
+    const struct sequence_record tlv_records[] = {
+        {42, 2, 0}, {9, 2, 1}, {42, 2, 1}, {9, 2, 0}, {42, 2, 1}
+    };
+    sequence_prefixes("interleaved TLV prefixes", STUDY_TLV8,
+        interleaved, sizeof interleaved, tlv_records,
+        sizeof tlv_records / sizeof tlv_records[0]);
+    const uint8_t ns_records[] = {
+        0, 128, 7, 21, 22, 0, 0, 1, 77, 11, 1, 2, 3, 4, 5,
+        10, 85, 0, 129, 88, 1, 0, 0, 12
+    };
+    const struct sequence_record ns_layout[] = {
+        {0, 2, 0}, {7, 1, 2}, {0, 3, 1}, {11, 1, 5},
+        {10, 1, 1}, {0, 2, 1}, {1, 3, 0}, {12, 0, 0}
+    };
+    sequence_prefixes("mixed NS prefixes and unknown suffix", STUDY_NS_IPV4,
+        ns_records, sizeof ns_records, ns_layout,
+        sizeof ns_layout / sizeof ns_layout[0]);
+    const struct sequence_record long_layout[] = {{6, 3, 128}, {10, 1, 1}};
+    long128[131] = 10;
+    long128[132] = 85;
+    sequence_prefixes("long TvLV and truncated TV prefixes", STUDY_NS_IPV4,
+        long128, sizeof long128, long_layout,
+        sizeof long_layout / sizeof long_layout[0]);
+    printf("PASS: %u upstream/reference fixtures and sequence prefixes\n", cases);
     return EXIT_SUCCESS;
 }
