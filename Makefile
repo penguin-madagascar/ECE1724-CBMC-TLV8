@@ -12,6 +12,9 @@ BASELINE_BUILD = build/baseline-$(shell uname -s)-$(shell uname -m)
 
 IMAGE ?= ece1724-cbmc:6.11.0-arm64
 MEMORY ?= 4g
+WEEK3_MEMORY ?= 8g
+WEEK3_TIMEOUT ?= 600
+WEEK3_MAX_BOUND ?= 16
 BUILDX_CONFIG ?= $(abspath build/docker-buildx)
 OSMO_SOURCE = $(abspath build/upstream/source)
 OSMO_NORMAL = $(abspath build/upstream/normal)
@@ -34,7 +37,7 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 
 .PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream check-container check \
-	evaluate-container evaluate replay-container replay clean
+	evaluate-container evaluate evaluate-week3-container evaluate-week3 replay-container replay clean
 
 build:
 	mkdir -p build
@@ -123,6 +126,15 @@ evaluate-container: upstream test-upstream
 evaluate: image
 	mkdir -p build results
 	$(DOCKER_RUN) make evaluate-container TIMEOUT=$(TIMEOUT)
+
+evaluate-week3-container: upstream test-upstream
+	$(PYTHON) scripts/run_week3.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(WEEK3_MAX_BOUND)"
+
+evaluate-week3: MEMORY = $(WEEK3_MEMORY)
+evaluate-week3: TIMEOUT = $(WEEK3_TIMEOUT)
+evaluate-week3: image
+	mkdir -p build results
+	$(DOCKER_RUN) make evaluate-week3-container TIMEOUT=$(TIMEOUT) WEEK3_MAX_BOUND=$(WEEK3_MAX_BOUND) CBMC="$(CBMC)"
 
 replay-container: upstream build/replay
 	$(PYTHON) scripts/replay_counterexample.py "$(CASE)" --binary build/replay
