@@ -266,9 +266,12 @@ class PartitionTests(unittest.TestCase):
         def measure(argv, stdout, stderr, timeout):
             stdout.write_text(json.dumps(data))
             return {"timeout": False, "exitcode": 0}
-        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(runner, "ROOT", Path(directory)), \
                 patch.object(runner, "measure", side_effect=measure), \
                 patch.object(runner, "source_inputs", return_value=[]):
+            (runner.ROOT / "verification").mkdir()
+            (runner.ROOT / "verification/upstream_harness.c").write_text("\n".join(lines) + "\n")
             kwargs = dict(cbmc="cbmc", timeout=1, destination=Path(directory))
             config = self.config | dict(strategy="arrays", exact_length=0, query_slot=1, null_kind="null")
             run = runner.run_configuration("cover", config, **kwargs)
@@ -314,7 +317,8 @@ class PartitionTests(unittest.TestCase):
                                          if "--show-properties" in argv else data))
             return dict(timeout=False, exitcode=0, wall_seconds=0.2, user_seconds=0.1,
                         system_seconds=0.05, peak_rss_bytes=100)
-        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(runner, "ROOT", Path(directory)), \
                 patch.object(runner, "measure", side_effect=measure), \
                 patch.object(runner, "source_inputs", return_value=[]):
             run = runner.run_configuration("verify", self.config | {"exact_length": 0},
@@ -366,7 +370,8 @@ class PartitionTests(unittest.TestCase):
         def measure(argv, stdout, stderr, timeout):
             stdout.write_text("partial invalid JSON")
             return dict(timeout=False, exitcode=10)
-        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(runner, "ROOT", Path(directory)), \
                 patch.object(runner, "measure", side_effect=measure), \
                 patch.object(runner, "source_inputs", return_value=[]):
             run = runner.run_configuration("verify", self.config, cbmc="cbmc", timeout=1,
