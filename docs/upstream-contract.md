@@ -97,6 +97,26 @@ Actual loop IDs and unwind settings are recorded. Proof mode enables unwinding
 assertions; coverage and assumption reachability use separate processes because
 CBMC does not combine coverage with those assertions.
 
+The Week 3 sequence extension may partition an arbitrary domain by every exact
+length L in 0..N and every queried slot j<K. Input allocation is exactly L bytes;
+all present bytes and the query tag remain arbitrary. L=0 includes separate
+NULL and non-NULL objects. The union is the original domain only when every
+required partition has complete successful proof evidence with consistent
+source, tool and model inputs. A partial prefix is reported with its own bound.
+The same assertions and complete original parser structures remain in each leaf.
+
+Coverage is combined by union across partitions: a fixed-length leaf need not
+reach every general goal. Goals beyond a reported bound are listed separately;
+for example, three minimum-size records require N>=6 to exercise K=2 dropping
+the third occurrence. Assumption checks inspect the complete before/after
+census. A leaf containing no assumptions has an explicit zero-goal census,
+not missing evidence. Proofs retain unwinding assertions even when static
+termination removes the need to emit a particular loop's assertion.
+
+Week 3 experiments use their separate approved budget of 8 GiB, no additional
+swap, and 600 seconds per CBMC process. Verification-setting comparisons and
+partitioned results do not replace the historical 4 GiB/120-second measurements.
+
 Each configuration defaults to 120 seconds. Timeout, missing evidence, or
 incomplete unwinding cannot establish a successful proof. Generic replay supports
 empty inputs and reports typed contract differences. It is used for naturally
