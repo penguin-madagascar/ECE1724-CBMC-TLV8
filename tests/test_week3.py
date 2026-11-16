@@ -128,6 +128,24 @@ class Week3Tests(unittest.TestCase):
                               c["profile"] == "tlv8" and c["capacity"] == 2 and c["bound"] == 8]), 1)
         self.assertTrue(all(c["strategy"] == "default" for _, c in calls))
 
+    def test_failed_assumption_halts_and_preserves_diagnostic(self):
+        calls = []
+        def execute(mode, config, **kwargs):
+            calls.append((mode, config))
+            result = self.fake(mode, config)
+            if mode == "assumptions":
+                result.update(verdict="failed", status_counts={"failed": 1}, log="assumption-failure.json")
+            return result
+        summary = self.suite(execute, 16)
+        self.assertEqual(summary["verdict"], "failed")
+        self.assertEqual(summary["failure"]["mode"], "assumptions")
+        self.assertEqual(summary["failure"]["log"], "assumption-failure.json")
+        self.assertEqual(len(summary["domains"]), 1)
+        self.assertEqual(summary["domains"][0]["verdict"], "failed")
+        self.assertEqual(summary["domains"][0]["checks"][0]["assumptions"], "failed")
+        self.assertEqual(calls[-1][0], "assumptions")
+        self.assertEqual(sum(mode == "assumptions" for mode, _ in calls), 1)
+
     def test_incomplete_lower_bound_check_cannot_be_hidden_by_larger_bound(self):
         def execute(mode, config, **kwargs):
             result = self.fake(mode, config)

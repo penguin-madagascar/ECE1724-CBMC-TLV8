@@ -202,17 +202,27 @@ def run_suite(destination: Path, *, cbmc: str = "cbmc", timeout: float = 600,
                 break
             for bound, configs in achieved:
                 covers = [run("cover", config) for config in configs]
-                assumptions = [run("assumptions", config) for config in configs]
                 proof = [run("verify", config) for config in configs]
                 check = {"bound": bound, "partitioned": "exact_length" in configs[0],
                          "proof": "passed" if valid_domain(configs, proof, "verify", profile, capacity,
                                                                bound, strategy, "exact_length" in configs[0]) and
                          all(r["verdict"] == "passed" for r in proof) else "unresolved",
                          "cover": coverage(configs, covers, profile, capacity, bound),
-                         "assumptions": "passed" if valid_domain(configs, assumptions, "assumptions", profile, capacity,
-                                                                     bound, strategy, "exact_length" in configs[0]) and
-                         all(r["verdict"] == "passed" for r in assumptions) else "unresolved"}
+                         "assumptions": "not_attempted"}
                 domain["checks"].append(check)
+                assumptions = []
+                for config in configs:
+                    result = run("assumptions", config)
+                    assumptions.append(result)
+                    if result["verdict"] == "failed":
+                        check["assumptions"] = "failed"
+                        domain["verdict"] = "failed"
+                        failed(result)
+                        return summary
+                check["assumptions"] = "passed" if (
+                    valid_domain(configs, assumptions, "assumptions", profile, capacity,
+                                 bound, strategy, "exact_length" in configs[0]) and
+                    all(result["verdict"] == "passed" for result in assumptions)) else "unresolved"
             complete = (any(check["bound"] >= max_bound for check in domain["checks"]) and
                         all(check["proof"] == "passed" and check["cover"]["verdict"] == "passed" and
                             check["assumptions"] == "passed" for check in domain["checks"]))
@@ -250,9 +260,11 @@ def main() -> int:
     destination = runner.unique_destination("week3")
     memory_file = Path("/sys/fs/cgroup/memory.max")
     memory = memory_file.read_text().strip() if memory_file.exists() else "max"
+    memory_events_file = Path("/sys/fs/cgroup/memory.events")
     swap_file = Path("/sys/fs/cgroup/memory.swap.max")
     swap = swap_file.read_text().strip() if swap_file.exists() else "max"
     metadata = {"schema": 1, "python": sys.version, "os": platform.platform(),
+                "memory_events_start": memory_events_file.read_text() if memory_events_file.exists() else None,
                 "arch": platform.machine(), "timeout_seconds": args.timeout,
                 "requested_memory_bytes": args.memory_bytes,
                 "container_memory_limit_bytes": int(memory) if memory.isdigit() else None,
@@ -281,6 +293,8 @@ def main() -> int:
     (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     summary = run_suite(destination, cbmc=args.cbmc, timeout=args.timeout,
                         source=args.source, max_bound=args.max_bound)
+    metadata["memory_events_end"] = memory_events_file.read_text() if memory_events_file.exists() else None
+    (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(f"Week 3: {summary['verdict']}; {destination / 'summary.json'}", flush=True)
     return int(summary["verdict"] != "passed")
 
