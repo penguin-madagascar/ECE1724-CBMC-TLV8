@@ -24,29 +24,49 @@ GOALS = (
 )
 
 
-def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None = None) -> tuple[str, dict]:
+def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None = None,
+             expected_properties: set | None = None, allow_empty_assumptions: bool = False) -> tuple[str, dict]:
     """Accept only explicit, complete successful properties or coverage goals."""
+    if mode == "verify":
+        raw_properties = [item for record in data if isinstance(record, dict)
+                          and isinstance(record.get("result"), list) for item in record["result"]
+                          if isinstance(item, dict)] if isinstance(data, list) else []
+        if exitcode == 10 or any(isinstance(item.get("property"), str) and item["property"]
+                                 and item.get("status") == "FAILURE" for item in raw_properties):
+            return "failed", dict(Counter(item["status"] for item in raw_properties
+                                          if isinstance(item.get("status"), str)))
     key = "result" if mode == "verify" else "goals"
     if not isinstance(data, list) or any(not isinstance(record, dict) or
                                         not isinstance(record.get(key, []), list) for record in data):
         return "unresolved", {}
     entries = [item for record in data for item in record.get(key, [])]
+    identifier_key = "property" if mode == "verify" else "goal"
+    if any(not isinstance(item, dict)
+           or not isinstance(item.get("status", "missing"), (str, type(None)))
+           or not isinstance(item.get(identifier_key, ""), str) for item in entries):
+        return "unresolved", {}
+    identifiers = [item.get(identifier_key) for item in entries]
+    if (any(not identifier for identifier in identifiers) or len(set(identifiers)) != len(identifiers)
+            or any(record.get("messageType") == "ERROR" for record in data)):
+        return "unresolved", {}
     counts = dict(Counter(item.get("status", "missing") for item in entries))
     if mode == "verify":
         complete = any(".unwind." in item.get("property", "")
                        or item.get("propertyClass") == "unwind" for item in entries)
+        if expected_properties is not None:
+            complete = bool(expected_properties) and expected_properties <= set(identifiers)
         statuses = [record["cProverStatus"] for record in data if "cProverStatus" in record]
         success = (complete and bool(statuses) and all(s == "success" for s in statuses)
                    and all(item.get("status") == "SUCCESS" for item in entries))
     else:
         success = all(item.get("status") == "satisfied" for item in entries)
         if mode == "assumptions":
-            success = success and complete_assumption_goals(data)
+            success = success and complete_assumption_goals(data, allow_empty=allow_empty_assumptions)
         if mode == "cover":
             identifiers = {item.get("goal") for item in entries}
             success = success and identifiers == (expected_goals if expected_goals is not None else {
                 f"harness.coverage.{index}" for index in range(1, len(GOALS) + 1)})
-    if exitcode == 0 and entries and success:
+    if exitcode == 0 and success and (entries or (mode == "assumptions" and allow_empty_assumptions)):
         verdict = "passed"
     elif any(item.get("status") in ("FAILURE", "failed") for item in entries) or exitcode == 10:
         verdict = "failed"
@@ -55,13 +75,15 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
     return verdict, counts
 
 
-def complete_assumption_goals(data: list) -> bool:
+def complete_assumption_goals(data: list, *, allow_empty: bool = False) -> bool:
     """Require consistent summaries and one before/after goal for each assume."""
     identifiers = set()
     pairs = {}
+    census_records = 0
     for record in data:
         if "goals" not in record:
             continue
+        census_records += 1
         goals = record["goals"]
         if (type(record.get("totalGoals")) is not int or record["totalGoals"] != len(goals)
                 or type(record.get("goalsCovered")) is not int
@@ -69,16 +91,25 @@ def complete_assumption_goals(data: list) -> bool:
             return False
         for goal in goals:
             identifier = goal.get("goal")
-            description = re.fullmatch(r"assert\(false\) (before|after) (assume\(.*\))", goal.get("description", ""))
+            text = goal.get("description", "")
+            description = re.fullmatch(r"assert\(false\) (before|after) (assume\(.*\))", text) if isinstance(text, str) else None
             location = goal.get("sourceLocation", {})
             if (not isinstance(identifier, str) or not identifier or identifier in identifiers
-                    or description is None or any(key not in location for key in ("file", "function", "line"))):
+                    or description is None or not isinstance(location, dict)
+                    or any(not isinstance(location.get(key), str) for key in ("file", "function", "line"))):
                 return False
             identifiers.add(identifier)
             key = (location["file"], location["function"], location["line"], description[2])
             pairs.setdefault(key, Counter())[description[1]] += 1
-    return bool(pairs) and all(counts == {"before": 1, "after": 1} for counts in pairs.values())
+    return (bool(pairs) or (allow_empty and census_records == 1)) and all(counts == {"before": 1, "after": 1} for counts in pairs.values())
 
+
+STRATEGIES = {
+    "default": [],
+    "slice": ["--slice-formula"],
+    "fields256": ["--slice-formula", "--max-field-sensitivity-array-size", "256"],
+    "arrays": ["--slice-formula", "--no-array-field-sensitivity"],
+}
 
 CASES = {"arbitrary": 0, "tlv255": 1, "tvlv127": 2, "tvlv128": 3,
          "tvlv128-tv": 4, "duplicate-smoke": 5}
@@ -104,6 +135,21 @@ def matrix_configurations() -> list[dict]:
 
 def validate_configuration(config: dict) -> None:
     target, profile, case = config["target"], config["profile"], config["case"]
+    strategy = config.get("strategy", "default")
+    length, slot, null_kind = (config.get(key) for key in ("exact_length", "query_slot", "null_kind"))
+    if strategy not in STRATEGIES:
+        raise ValueError("unknown strategy")
+    if target == "baseline" and strategy != "default":
+        raise ValueError("strategies require an upstream target")
+    if any(value is not None for value in (length, slot, null_kind)):
+        if target != "osmo-sequence" or case != "arbitrary":
+            raise ValueError("partitions require osmo-sequence/arbitrary")
+        if type(length) is not int or not 0 <= length <= config["bound"]:
+            raise ValueError("exact_length must be an integer in 0..bound")
+        if slot is not None and (type(slot) is not int or not 0 <= slot < config["capacity"]):
+            raise ValueError("query_slot must be an integer in 0..capacity-1")
+        if null_kind is not None and (length != 0 or null_kind not in ("null", "nonnull")):
+            raise ValueError("null_kind requires exact_length=0 and null/non-null choice")
     if target == "baseline" and (profile != "tlv8" or case != "arbitrary" or config["capacity"] != 1):
         raise ValueError("baseline requires tlv8/arbitrary/capacity1")
     if case.startswith("tvlv") and profile != "ns-ipv4":
@@ -133,7 +179,11 @@ def source_inputs(target: str, source: Path = UPSTREAM) -> list[Path]:
 
 def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
             profile: str = "tlv8", capacity: int = 1, case: str = "arbitrary",
-            source: Path = UPSTREAM) -> list[str]:
+            source: Path = UPSTREAM, strategy: str = "default", exact_length: int | None = None,
+            query_slot: int | None = None, null_kind: str | None = None) -> list[str]:
+    validate_configuration(dict(target=target, profile=profile, capacity=capacity, case=case,
+                                bound=bound, strategy=strategy, exact_length=exact_length,
+                                query_slot=query_slot, null_kind=null_kind))
     if target == "baseline":
         argv = [cbmc, str(ROOT / "src/tlv.c"), str(ROOT / "verification/harness.c"),
                 "-I", str(ROOT / "include"), "--function", "harness", "--c11",
@@ -153,6 +203,13 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
                  f"tlv_parse2.0:{capacity + 1},tlv_parse2.1:{capacity + 1},"
                  f"tlv_parse2.2:{capacity + 1},tlv_parse2.3:{capacity + 1},"
                  f"tlv_parse2.4:{bound // 2 + 1},reference_sequence.0:{bound // 2 + 1}"]
+    argv += STRATEGIES[strategy]
+    if exact_length is not None:
+        argv.append(f"-DEXACT_LENGTH={exact_length}")
+    if query_slot is not None:
+        argv.append(f"-DQUERY_SLOT={query_slot}")
+    if null_kind is not None:
+        argv.append(f"-DEMPTY_NULL={int(null_kind == 'null')}")
     argv += [f"-DMAX_INPUT={bound}", "--json-ui"]
     if mode == "verify":
         argv += ["--bounds-check", "--pointer-check", "--pointer-overflow-check",
@@ -220,11 +277,19 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                       destination: Path, source: Path = UPSTREAM) -> dict:
     validate_configuration(config)
     target = config["target"]
+    options = {key: config[key] for key in ("strategy", "exact_length", "query_slot", "null_kind") if key in config}
     argv = command(mode, config["bound"], cbmc, target=target, profile=config["profile"],
-                   capacity=config["capacity"], case=config["case"], source=source)
+                   capacity=config["capacity"], case=config["case"], source=source, **options)
     name = "-".join(str(config[key]) for key in ("target", "profile", "bound", "capacity", "case"))
+    for key, value in options.items():
+        if value is not None and not (key == "strategy" and value == "default"):
+            name += f"-{key}-{value}"
     log = destination / f"{name}.json"
-    run = {**config, "mode": mode, "argv": argv,
+    if log.exists() or log.with_suffix(".stderr").exists():
+        raise FileExistsError(f"run output already exists: {log}")
+    run = {**config, "strategy": config.get("strategy", "default"), "mode": mode, "argv": argv,
+           "domain": {"exact_length": config.get("exact_length"), "query_slot": config.get("query_slot"),
+                      "null_kind": config.get("null_kind")},
            "unwind": 17 if target == "baseline" else config["bound"] + 1,
            "unwindset": None if target == "baseline" else argv[argv.index("--unwindset") + 1],
            "model": {"arch": "arm64", "os": "macos" if target == "baseline" else "linux"},
@@ -232,8 +297,42 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
            "sha256": {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                       for path in source_inputs(target, source)},
            **measure(argv, log, log.with_suffix(".stderr"), timeout)}
+    proof_failed = False
+    if mode == "verify":
+        try:
+            proof_data = json.loads(log.read_text())
+        except json.JSONDecodeError:
+            proof_data = None
+        proof_failed = evaluate("verify", proof_data, run["exitcode"])[0] == "failed"
+    expected_properties = None
+    if mode == "verify" and not proof_failed and target != "baseline" and not run["timeout"] and run["exitcode"] == 0:
+        remaining = timeout - run["wall_seconds"]
+        manifest_log = log.with_suffix(".properties.json")
+        manifest_argv = argv + ["--show-properties"]
+        manifest = {"argv": manifest_argv, "log": str(manifest_log.relative_to(ROOT)),
+                    "stderr": str(manifest_log.with_suffix(".stderr").relative_to(ROOT)),
+                    "timeout_seconds": max(remaining, 0)}
+        if remaining > 0:
+            manifest.update(measure(manifest_argv, manifest_log, manifest_log.with_suffix(".stderr"), remaining))
+            manifest["sha256"] = hashlib.sha256(manifest_log.read_bytes()).hexdigest()
+            if not manifest["timeout"] and manifest["exitcode"] == 0:
+                try:
+                    expected_properties = static_property_names(json.loads(manifest_log.read_text()))
+                except json.JSONDecodeError:
+                    pass
+            for key in ("wall_seconds", "user_seconds", "system_seconds"):
+                run[key] += manifest[key]
+            run["peak_rss_bytes"] = max(run["peak_rss_bytes"], manifest["peak_rss_bytes"])
+            run["timeout"] = manifest["timeout"]
+        else:
+            manifest.update(timeout=True, exitcode=None)
+            run["timeout"] = True
+        manifest["property_count"] = len(expected_properties) if expected_properties is not None else None
+        run["property_manifest"] = manifest
     counts = {}
     names = None
+    covered_names = []
+    coverage_complete = False
     if run["timeout"]:
         verdict = "unresolved"
     else:
@@ -247,9 +346,24 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                 names = observed_cover_names(data, target)
                 expected = cover_goal_names(target, config["profile"], config["capacity"], config["case"])
                 goals = set(names)
-            verdict, counts = evaluate(mode, data, run["exitcode"], expected_goals=goals)
-            if mode == "cover" and target != "baseline" and set(names.values()) != expected:
+                coverage_complete = complete_cover_goals(data, names, expected, run["exitcode"])
+                if coverage_complete:
+                    covered_names = sorted(names[goal["goal"]] for record in data
+                                           for goal in record.get("goals", []) if goal["status"] == "satisfied")
+            allow_empty = (target == "osmo-sequence" and config.get("exact_length") == 0
+                           and config.get("null_kind") == "null" and config.get("query_slot") is not None)
+            verdict, counts = evaluate(mode, data, run["exitcode"], expected_goals=goals,
+                                       expected_properties=expected_properties,
+                                       allow_empty_assumptions=allow_empty)
+            if (mode == "verify" and target != "baseline" and verdict == "passed"
+                    and (expected_properties is None or not complete_upstream_properties(data, config))):
                 verdict = "unresolved"
+            if mode == "cover" and target != "baseline" and not coverage_complete:
+                verdict = "unresolved"
+    if proof_failed:
+        verdict = "failed"
+    if mode == "cover" and target != "baseline":
+        run.update(covered_names=covered_names, coverage_complete=coverage_complete)
     if mode == "cover":
         run["named_goals"] = ({f"harness.coverage.{i}": name for i, name in enumerate(GOALS, 1)}
                               if target == "baseline" else names or {})
@@ -262,17 +376,86 @@ def observed_cover_names(data: list, target: str) -> dict[str, str]:
     function = "harness_one" if target == "osmo-one" else "harness_sequence"
     lines = (ROOT / "verification/upstream_harness.c").read_text().splitlines()
     names = {}
+    if not isinstance(data, list):
+        return names
     for record in data:
+        if not isinstance(record, dict) or not isinstance(record.get("goals", []), list):
+            return {}
         for goal in record.get("goals", []):
+            if not isinstance(goal, dict) or not isinstance(goal.get("goal"), str):
+                return {}
             location = goal.get("sourceLocation", {})
+            if not isinstance(location, dict) or not isinstance(location.get("file", ""), str):
+                return {}
             if location.get("function") != function or Path(location.get("file", "")).name != "upstream_harness.c":
                 continue
-            index = int(location["line"]) - 2
+            try:
+                index = int(location.get("line", "")) - 2
+            except (TypeError, ValueError):
+                return {}
             if 0 <= index < len(lines):
                 label = lines[index].strip()
                 if label.startswith("cover_") and label.endswith(":"):
                     names[goal["goal"]] = label[:-1]
     return names
+
+
+def complete_upstream_properties(data: list, config: dict) -> bool:
+    """Require the unconditional contract evidence.
+
+    Conditional success contracts may disappear in empty/truncated partitions;
+    the byte-preservation loop likewise has no properties for an empty domain.
+    """
+    properties = [item for record in data for item in record.get("result", [])]
+    required = {"one: exact status and consumption" if config["target"] == "osmo-one"
+                else "sequence: exact status and count including dropped records"}
+    if config["bound"] > 0 and config.get("exact_length") != 0:
+        required.add("input bytes are preserved")
+    descriptions = {item.get("description") for item in properties
+                    if isinstance(item.get("description"), str)}
+    return required <= descriptions
+
+
+def static_property_names(data: list) -> set | None:
+    """Read the pre-unroll property census emitted by --show-properties."""
+    if not isinstance(data, list):
+        return None
+    names = []
+    for record in data:
+        if (not isinstance(record, dict) or record.get("messageType") == "ERROR"
+                or not isinstance(record.get("properties", []), list)):
+            return None
+        for item in record.get("properties", []):
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
+                return None
+            names.append(item["name"])
+    return set(names) if names and len(names) == len(set(names)) else None
+
+
+
+def complete_cover_goals(data: list, names: dict, expected: set, exitcode: int) -> bool:
+    """A complete census may include unreachable goals in a partition."""
+    if exitcode != 0 or not isinstance(data, list):
+        return False
+    identifiers = []
+    for record in data:
+        if (not isinstance(record, dict) or record.get("messageType") == "ERROR"
+                or not isinstance(record.get("goals", []), list)):
+            return False
+        if "goals" not in record:
+            continue
+        goals = record["goals"]
+        if any(not isinstance(goal, dict) or not isinstance(goal.get("goal"), str)
+               or goal.get("status") not in ("satisfied", "failed") for goal in goals):
+            return False
+        if (type(record.get("totalGoals")) is not int or record["totalGoals"] != len(goals)
+                or type(record.get("goalsCovered")) is not int
+                or record["goalsCovered"] != sum(goal["status"] == "satisfied" for goal in goals)):
+            return False
+        identifiers.extend(goal["goal"] for goal in goals)
+    return (bool(identifiers) and len(identifiers) == len(set(identifiers))
+            and set(identifiers) == set(names) and set(names.values()) == expected
+            and len(names) == len(expected))
 
 
 def cover_goal_names(target: str, profile: str, capacity: int, case: str) -> set[str]:
@@ -318,15 +501,23 @@ def main() -> int:
     parser.add_argument("--bounds", type=int, nargs="+", default=[8, 16])
     parser.add_argument("--capacity", type=int, choices=(1, 2), default=1)
     parser.add_argument("--case", choices=tuple(CASES), default="arbitrary")
+    parser.add_argument("--strategy", choices=tuple(STRATEGIES), default="default")
+    parser.add_argument("--exact-length", type=int)
+    parser.add_argument("--query-slot", type=int)
+    parser.add_argument("--null-kind", choices=("null", "nonnull"))
     parser.add_argument("--matrix", action="store_true")
     parser.add_argument("--source", type=Path, default=UPSTREAM)
     args = parser.parse_args()
     if not 0 < args.timeout < float("inf") or any(not 0 <= bound <= 65535 for bound in args.bounds):
         parser.error("timeout must be positive finite seconds; bounds must be 0..65535")
+    if args.matrix and any(value is not None for value in (args.exact_length, args.query_slot, args.null_kind)):
+        parser.error("partitions cannot be combined with --matrix")
     configurations = matrix_configurations() if args.matrix else [
         dict(target=args.target, profile=args.profile, capacity=args.capacity, case=args.case, bound=bound)
         for bound in args.bounds]
     for config in configurations:
+        config.update(strategy=args.strategy, exact_length=args.exact_length,
+                      query_slot=args.query_slot, null_kind=args.null_kind)
         try:
             validate_configuration(config)
         except ValueError as error:

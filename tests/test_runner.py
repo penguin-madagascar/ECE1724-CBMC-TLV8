@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 import sys
 import tempfile
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/run_cbmc.py"
 spec = importlib.util.spec_from_file_location("run_cbmc", SCRIPT)
@@ -190,6 +191,194 @@ class AssumptionCompletenessTests(unittest.TestCase):
             with self.subTest(alteration=alteration):
                 self.assertNotEqual(runner.evaluate("assumptions", data, 0)[0], "passed")
 
+
+
+class PartitionTests(unittest.TestCase):
+    config = dict(target="osmo-sequence", profile="tlv8", bound=8, capacity=2, case="arbitrary")
+
+    def test_strategy_and_partition_arguments(self):
+        for strategy, flags in {"default": [], "slice": ["--slice-formula"],
+                                "fields256": ["--slice-formula", "--max-field-sensitivity-array-size", "256"],
+                                "arrays": ["--slice-formula", "--no-array-field-sensitivity"]}.items():
+            argv = runner.command("verify", 8, "cbmc", target="osmo-sequence", capacity=2,
+                                  strategy=strategy, exact_length=0, query_slot=1, null_kind="nonnull")
+            for flag in flags + ["-DEXACT_LENGTH=0", "-DQUERY_SLOT=1", "-DEMPTY_NULL=0"]:
+                self.assertIn(flag, argv)
+            self.assertIn("--unwinding-assertions", argv)
+
+    def test_invalid_domains(self):
+        for change in ({"strategy": "unknown"}, {"exact_length": -1}, {"exact_length": 9},
+                       {"exact_length": True}, {"query_slot": 0},
+                       {"exact_length": 1, "query_slot": 2}, {"exact_length": 0, "query_slot": -1},
+                       {"null_kind": "null"}, {"exact_length": 1, "null_kind": "null"},
+                       {"exact_length": 0, "null_kind": "other"},
+                       {"target": "osmo-one", "exact_length": 0},
+                       {"target": "baseline", "capacity": 1, "strategy": "slice"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                runner.validate_configuration(self.config | change)
+
+    def test_valid_domains(self):
+        for length in range(9):
+            for slot in range(2):
+                runner.validate_configuration(self.config | dict(exact_length=length, query_slot=slot))
+
+    def test_cli_rejects_partitions_with_matrix_before_launch(self):
+        with patch.object(sys, "argv", [str(SCRIPT), "verify", "--matrix", "--exact-length", "0"]):
+            with self.assertRaises(SystemExit) as error:
+                runner.main()
+            self.assertEqual(error.exception.code, 2)
+
+    def test_complete_partition_coverage_can_contain_unreachable_goals(self):
+        names = runner.cover_goal_names("osmo-sequence", "tlv8", 2, "arbitrary")
+        lines = (runner.ROOT / "verification/upstream_harness.c").read_text().splitlines()
+        goals = [{"goal": f"harness_sequence.coverage.{i}",
+                  "status": "satisfied" if i == 0 else "failed",
+                  "sourceLocation": {"function": "harness_sequence", "file": "upstream_harness.c",
+                                     "line": str(lines.index(name + ":") + 2)}}
+                 for i, name in enumerate(sorted(names))]
+        data = [{"goals": goals, "totalGoals": len(goals), "goalsCovered": 1}]
+        observed = runner.observed_cover_names(data, "osmo-sequence")
+        self.assertTrue(runner.complete_cover_goals(data, observed, names, 0))
+        for alteration in ("duplicate", "total", "status", "missing", "error"):
+            broken = copy.deepcopy(data)
+            if alteration == "duplicate":
+                broken[0]["goals"][1]["goal"] = broken[0]["goals"][0]["goal"]
+            elif alteration == "total":
+                broken[0]["totalGoals"] += 1
+            elif alteration == "status":
+                broken[0]["goals"][1]["status"] = "unknown"
+            elif alteration == "missing":
+                broken[0]["goals"].pop()
+            else:
+                broken.append({"messageType": "ERROR", "messageText": "tool error"})
+            with self.subTest(alteration=alteration):
+                self.assertFalse(runner.complete_cover_goals(broken, observed, names, 0))
+        self.assertFalse(runner.complete_cover_goals(data, observed, names, 10))
+
+    def test_run_metadata_forwarding_unique_outputs_and_unreachable_census(self):
+        lines = (runner.ROOT / "verification/upstream_harness.c").read_text().splitlines()
+        names = sorted(runner.cover_goal_names("osmo-sequence", "tlv8", 2, "arbitrary"))
+        data = [{"goals": [{"goal": f"harness_sequence.coverage.{i}",
+                           "status": "satisfied" if i == 0 else "failed",
+                           "sourceLocation": {"function": "harness_sequence", "file": "upstream_harness.c",
+                                              "line": str(lines.index(name + ":") + 2)}}
+                          for i, name in enumerate(names)], "totalGoals": len(names), "goalsCovered": 1}]
+        def measure(argv, stdout, stderr, timeout):
+            stdout.write_text(json.dumps(data))
+            return {"timeout": False, "exitcode": 0}
+        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+                patch.object(runner, "measure", side_effect=measure), \
+                patch.object(runner, "source_inputs", return_value=[]):
+            kwargs = dict(cbmc="cbmc", timeout=1, destination=Path(directory))
+            config = self.config | dict(strategy="arrays", exact_length=0, query_slot=1, null_kind="null")
+            run = runner.run_configuration("cover", config, **kwargs)
+            self.assertTrue(run["coverage_complete"])
+            self.assertEqual(run["covered_names"], names[:1])
+            self.assertEqual(run["verdict"], "failed")
+            self.assertIn("-DEMPTY_NULL=1", run["argv"])
+            self.assertEqual(run["domain"]["query_slot"], 1)
+            other = runner.run_configuration("cover", config | {"null_kind": "nonnull"}, **kwargs)
+            self.assertNotEqual(run["log"], other["log"])
+            with self.assertRaises(FileExistsError):
+                runner.run_configuration("cover", config, **kwargs)
+
+    def test_malformed_assumption_locations_fail_closed(self):
+        for location in (None, [], {"file": [], "function": "h", "line": "1"}):
+            data = [{"goals": [{"goal": "h.1", "status": "satisfied",
+                              "description": "assert(false) before assume(x)", "sourceLocation": location}],
+                     "totalGoals": 1, "goalsCovered": 1}]
+            with self.subTest(location=location):
+                self.assertNotEqual(runner.evaluate("assumptions", data, 0)[0], "passed")
+
+    def test_upstream_proof_requires_contract_evidence(self):
+        config = self.config | {"exact_length": 0}
+        data = [{"result": [
+            {"property": "harness_sequence.assertion.1", "status": "SUCCESS",
+             "description": "sequence: exact status and count including dropped records"},
+            {"property": "on_dso_load_tlv.unwind.0", "status": "SUCCESS"}]}]
+        self.assertTrue(runner.complete_upstream_properties(data, config))
+        self.assertFalse(runner.complete_upstream_properties(data, self.config))
+        for index in (0,):
+            broken = copy.deepcopy(data)
+            broken[0]["result"].pop(index)
+            self.assertFalse(runner.complete_upstream_properties(broken, config))
+
+    def test_manifest_enumeration_shares_budget_and_records_measurements(self):
+        data = [{"result": [{"property": "h.assertion.1", "status": "SUCCESS",
+                             "description": "sequence: exact status and count including dropped records"}]},
+                {"cProverStatus": "success"}]
+        calls = []
+        def measure(argv, stdout, stderr, timeout):
+            calls.append((argv, timeout))
+            stdout.write_text(json.dumps([{"properties": [{"name": "h.assertion.1"}]}]
+                                         if "--show-properties" in argv else data))
+            return dict(timeout=False, exitcode=0, wall_seconds=0.2, user_seconds=0.1,
+                        system_seconds=0.05, peak_rss_bytes=100)
+        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+                patch.object(runner, "measure", side_effect=measure), \
+                patch.object(runner, "source_inputs", return_value=[]):
+            run = runner.run_configuration("verify", self.config | {"exact_length": 0},
+                                           cbmc="cbmc", timeout=1, destination=Path(directory))
+            self.assertEqual(run["verdict"], "passed")
+            self.assertEqual([timeout for argv, timeout in calls], [1, 0.8])
+            self.assertEqual(calls[1][0], calls[0][0] + ["--show-properties"])
+            self.assertEqual(run["wall_seconds"], 0.4)
+            self.assertEqual(run["property_manifest"]["property_count"], 1)
+            self.assertIn("--unwinding-assertions", calls[1][0])
+
+    def test_static_property_census_allows_statically_complete_loops(self):
+        data = [{"result": [{"property": "h.assertion.1", "status": "SUCCESS"}]},
+                {"cProverStatus": "success"}]
+        self.assertEqual(runner.evaluate("verify", data, 0)[0], "unresolved")
+        self.assertEqual(runner.evaluate("verify", data, 0,
+                         expected_properties={"h.assertion.1"})[0], "passed")
+        for expected in (set(), {"h.assertion.1", "h.assertion.2"}):
+            self.assertNotEqual(runner.evaluate("verify", data, 0, expected_properties=expected)[0], "passed")
+        data[0]["result"].append({"property": "h.unwind.0", "status": "FAILURE"})
+        self.assertEqual(runner.evaluate("verify", data, 0,
+                         expected_properties={"h.assertion.1"})[0], "failed")
+
+    def test_zero_assumptions_require_explicit_complete_census_and_opt_in(self):
+        data = [{"goals": [], "totalGoals": 0, "goalsCovered": 0}]
+        self.assertEqual(runner.evaluate("assumptions", data, 0)[0], "unresolved")
+        self.assertEqual(runner.evaluate("assumptions", data, 0, allow_empty_assumptions=True)[0], "passed")
+        for broken in ([], [{"goals": []}], [{"goals": [], "totalGoals": 1, "goalsCovered": 0}]):
+            self.assertNotEqual(runner.evaluate("assumptions", broken, 0,
+                                allow_empty_assumptions=True)[0], "passed")
+
+    def test_static_manifest_requires_unique_nonempty_property_names(self):
+        self.assertEqual(runner.static_property_names([{"properties": [{"name": "h.1"}]}]), {"h.1"})
+        for data in ([], [{"properties": []}], [{"properties": [{"name": "h.1"}] * 2}],
+                     [{"properties": [None]}], [{"messageType": "ERROR"}]):
+            self.assertIsNone(runner.static_property_names(data))
+
+    def test_proof_failure_survives_incomplete_or_malformed_census(self):
+        failure = {"property": "h.unwind.0", "status": "FAILURE"}
+        for data in ([{"result": [failure]}, {"messageType": "ERROR"}],
+                     [{"result": [failure, failure]}], [{"result": [failure, None]}],
+                     [{"result": [failure]}, None]):
+            with self.subTest(data=data):
+                self.assertEqual(runner.evaluate("verify", data, 0)[0], "failed")
+        for data in (None, [], [{"result": None}]):
+            self.assertEqual(runner.evaluate("verify", data, 10)[0], "failed")
+
+    def test_exit_ten_with_malformed_proof_log_is_failed(self):
+        def measure(argv, stdout, stderr, timeout):
+            stdout.write_text("partial invalid JSON")
+            return dict(timeout=False, exitcode=10)
+        with tempfile.TemporaryDirectory(dir=runner.ROOT) as directory, \
+                patch.object(runner, "measure", side_effect=measure), \
+                patch.object(runner, "source_inputs", return_value=[]):
+            run = runner.run_configuration("verify", self.config, cbmc="cbmc", timeout=1,
+                                           destination=Path(directory))
+            self.assertEqual(run["verdict"], "failed")
+
+    def test_duplicate_property_ids_and_malformed_entries_fail_closed(self):
+        for entries in ([{"property": "h.unwind.0", "status": "SUCCESS"}] * 2,
+                        [None], [{"status": []}], [{"property": [], "status": "SUCCESS"}]):
+            with self.subTest(entries=entries):
+                self.assertNotEqual(runner.evaluate("verify", [{"result": entries},
+                                    {"cProverStatus": "success"}], 0)[0], "passed")
 
 if __name__ == "__main__":
     unittest.main()

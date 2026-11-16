@@ -19,6 +19,24 @@ _Static_assert(STUDY_PROFILE == 0 || STUDY_PROFILE == 1, "known profile");
 _Static_assert(CAPACITY == 1 || CAPACITY == 2, "capacity one or two");
 _Static_assert(BOUNDARY_CASE >= 0 && BOUNDARY_CASE <= 5, "known boundary");
 
+#ifdef EXACT_LENGTH
+_Static_assert(EXACT_LENGTH >= 0 && EXACT_LENGTH <= MAX_INPUT, "length within bound");
+_Static_assert(BOUNDARY_CASE == 0, "partitions use arbitrary inputs");
+#endif
+#ifdef QUERY_SLOT
+#ifndef EXACT_LENGTH
+#error QUERY_SLOT requires EXACT_LENGTH
+#endif
+_Static_assert(QUERY_SLOT >= 0 && QUERY_SLOT < CAPACITY, "query slot within capacity");
+#endif
+#ifdef EMPTY_NULL
+#ifndef EXACT_LENGTH
+#error EMPTY_NULL requires EXACT_LENGTH
+#endif
+_Static_assert(EXACT_LENGTH == 0, "null partition requires empty input");
+_Static_assert(EMPTY_NULL == 0 || EMPTY_NULL == 1, "known null partition");
+#endif
+
 extern size_t nondet_size_t(void);
 extern uint8_t nondet_uint8_t(void);
 extern unsigned nondet_unsigned(void);
@@ -32,8 +50,12 @@ extern bool nondet_bool(void);
 
 static uint8_t *make_input(size_t *length, uint8_t *original)
 {
+#ifdef EXACT_LENGTH
+    size_t len = EXACT_LENGTH;
+#else
     size_t len = nondet_size_t();
     __CPROVER_assume(len <= MAX_INPUT);
+#endif
 #if BOUNDARY_CASE == 1
     __CPROVER_assume(len == 256 || len == 257);
 #elif BOUNDARY_CASE == 2
@@ -46,10 +68,16 @@ static uint8_t *make_input(size_t *length, uint8_t *original)
     __CPROVER_assume(len >= 4 && len <= 8);
 #endif
     uint8_t *input = NULL;
+#if !defined(EMPTY_NULL) || EMPTY_NULL == 0
+#ifdef EMPTY_NULL
+    {
+#else
     if (len != 0 || nondet_bool()) {
+#endif
         input = malloc(len);
         __CPROVER_assume(input != NULL);
     }
+#endif
     for (size_t i = 0; i < len; ++i) {
         input[i] = nondet_uint8_t();
         original[i] = input[i];
@@ -163,8 +191,12 @@ void harness_sequence(void)
 #else
     uint8_t query_tag = nondet_uint8_t();
 #endif
+#ifdef QUERY_SLOT
+    unsigned query_slot = QUERY_SLOT;
+#else
     unsigned query_slot = nondet_unsigned();
     __CPROVER_assume(query_slot < CAPACITY);
+#endif
     struct reference_sequence expected = reference_sequence(
         STUDY_PROFILE, original, len, query_tag, query_slot);
     struct tlv_parsed parsed[CAPACITY];
