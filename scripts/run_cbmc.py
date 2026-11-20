@@ -142,10 +142,15 @@ def validate_configuration(config: dict) -> None:
     if target == "baseline" and strategy != "default":
         raise ValueError("strategies require an upstream target")
     if any(value is not None for value in (length, slot, null_kind)):
-        if target != "osmo-sequence" or case != "arbitrary":
-            raise ValueError("partitions require osmo-sequence/arbitrary")
         if type(length) is not int or not 0 <= length <= config["bound"]:
             raise ValueError("exact_length must be an integer in 0..bound")
+        if target == "osmo-one" and case == "tlv255":
+            if (config["bound"] != 257 or config["capacity"] != 1 or length not in (256, 257)
+                    or slot is not None or null_kind is not None):
+                raise ValueError("single-record TLV255 partitions require bound 257, capacity 1, "
+                                 "and exact_length 256 or 257 only")
+        elif target != "osmo-sequence" or case != "arbitrary":
+            raise ValueError("partitions require osmo-sequence/arbitrary or osmo-one/tlv255")
         if slot is not None and (type(slot) is not int or not 0 <= slot < config["capacity"]):
             raise ValueError("query_slot must be an integer in 0..capacity-1")
         if null_kind is not None and (length != 0 or null_kind not in ("null", "nonnull")):
@@ -401,7 +406,7 @@ def observed_cover_names(data: list, target: str) -> dict[str, str]:
 
 
 def complete_upstream_properties(data: list, config: dict) -> bool:
-    """Require the unconditional contract evidence.
+    """Require evidence for the unconditional and known-reachable contracts.
 
     Conditional success contracts may disappear in empty/truncated partitions;
     the byte-preservation loop likewise has no properties for an empty domain.
@@ -409,6 +414,8 @@ def complete_upstream_properties(data: list, config: dict) -> bool:
     properties = [item for record in data for item in record.get("result", [])]
     required = {"one: exact status and consumption" if config["target"] == "osmo-one"
                 else "sequence: exact status and count including dropped records"}
+    if config["target"] == "osmo-one" and config["case"] == "tlv255" and config.get("exact_length") != 256:
+        required.update(("one: encoded tag", "one: payload length", "one: payload starts at exact wire offset"))
     if config["bound"] > 0 and config.get("exact_length") != 0:
         required.add("input bytes are preserved")
     descriptions = {item.get("description") for item in properties

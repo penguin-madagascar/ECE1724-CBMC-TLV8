@@ -195,6 +195,40 @@ class AssumptionCompletenessTests(unittest.TestCase):
 
 class PartitionTests(unittest.TestCase):
     config = dict(target="osmo-sequence", profile="tlv8", bound=8, capacity=2, case="arbitrary")
+    tlv255 = dict(target="osmo-one", profile="tlv8", bound=257, capacity=1, case="tlv255")
+
+    def test_single_tlv255_partition_keeps_the_complete_bound_and_checks(self):
+        for mode in ("verify", "cover", "assumptions"):
+            combined = runner.command(mode, cbmc="cbmc", **self.tlv255)
+            for length in (256, 257):
+                with self.subTest(mode=mode, length=length):
+                    argv = runner.command(mode, cbmc="cbmc", exact_length=length, **self.tlv255)
+                    argv.remove(f"-DEXACT_LENGTH={length}")
+                    self.assertEqual(argv, combined)
+
+    def test_single_tlv255_rejects_other_partitions(self):
+        config = self.tlv255 | {"exact_length": 256}
+        for change in ({"exact_length": 255}, {"exact_length": 258}, {"exact_length": 256.0},
+                       {"bound": 256}, {"bound": 258}, {"query_slot": 0}, {"null_kind": "nonnull"},
+                       {"capacity": 2}, {"profile": "ns-ipv4"}, {"case": "arbitrary"},
+                       {"case": "tvlv127", "profile": "ns-ipv4"}, {"target": "osmo-sequence"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                runner.validate_configuration(config | change)
+
+    def test_tlv255_proof_requires_success_fields_where_reachable(self):
+        unconditional = {"one: exact status and consumption", "input bytes are preserved"}
+        fields = {"one: encoded tag", "one: payload length", "one: payload starts at exact wire offset"}
+
+        def evidence(descriptions):
+            return [{"result": [{"description": name} for name in descriptions]}]
+
+        for config in (self.tlv255, self.tlv255 | {"exact_length": 257}):
+            self.assertTrue(runner.complete_upstream_properties(evidence(unconditional | fields), config))
+            for field in fields:
+                with self.subTest(config=config, field=field):
+                    self.assertFalse(runner.complete_upstream_properties(evidence(unconditional | (fields - {field})), config))
+        self.assertTrue(runner.complete_upstream_properties(evidence(unconditional),
+                                                            self.tlv255 | {"exact_length": 256}))
 
     def test_strategy_and_partition_arguments(self):
         for strategy, flags in {"default": [], "slice": ["--slice-formula"],

@@ -21,7 +21,16 @@ _Static_assert(BOUNDARY_CASE >= 0 && BOUNDARY_CASE <= 5, "known boundary");
 
 #ifdef EXACT_LENGTH
 _Static_assert(EXACT_LENGTH >= 0 && EXACT_LENGTH <= MAX_INPUT, "length within bound");
-_Static_assert(BOUNDARY_CASE == 0, "partitions use arbitrary inputs");
+#if BOUNDARY_CASE == 1
+_Static_assert(STUDY_PROFILE == 0 && CAPACITY == 1 && MAX_INPUT == 257,
+               "single-record TLV255 partition requires TLV8, capacity 1 and bound 257");
+_Static_assert(EXACT_LENGTH == 256 || EXACT_LENGTH == 257, "TLV255 partition length");
+#if defined(QUERY_SLOT) || defined(EMPTY_NULL)
+#error Single-record TLV255 partitions split by length only
+#endif
+#else
+_Static_assert(BOUNDARY_CASE == 0, "other partitions require arbitrary inputs");
+#endif
 #endif
 #ifdef QUERY_SLOT
 #ifndef EXACT_LENGTH
@@ -180,6 +189,7 @@ cover_one_ipv4:
     free(input);
 }
 
+#if !defined(EXACT_LENGTH) || BOUNDARY_CASE != 1
 void harness_sequence(void)
 {
     uint8_t original[MAX_INPUT > 0 ? MAX_INPUT : 1];
@@ -266,3 +276,4 @@ cover_sequence_truncated:
 #endif
     free(input);
 }
+#endif
