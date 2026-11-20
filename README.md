@@ -97,6 +97,7 @@ experimental results. The image can be reused after cleaning.
 
 ## Contracts and evidence
 
+- [TLV8 K=2 follow-up covering all checks through nine bytes](docs/tlv8-k2-coverage-followup.md)
 - [Week 4 reproduction of the TLV255 boundary and NS IPv4 sequence results](docs/week4-reproduction.md)
 - [Week 3 sequence verification results and limits](docs/week3-summary.md)
 - [Week 2 single-record results and the TLV255 boundary](docs/week2-summary.md)
