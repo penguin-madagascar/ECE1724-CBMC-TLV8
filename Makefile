@@ -38,7 +38,8 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 .PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream check-container check \
 	evaluate-container evaluate evaluate-week2-container evaluate-week2 \
-	evaluate-week3-container evaluate-week3 replay-container replay clean
+	evaluate-week3-container evaluate-week3 reproduce-week4-sequence-container \
+	reproduce-week4-sequence replay-container replay clean
 
 build:
 	mkdir -p build
@@ -145,6 +146,33 @@ evaluate-week3: TIMEOUT = $(WEEK3_TIMEOUT)
 evaluate-week3: image
 	mkdir -p build results
 	$(DOCKER_RUN) make evaluate-week3-container TIMEOUT=$(TIMEOUT) WEEK3_MAX_BOUND=$(WEEK3_MAX_BOUND) CBMC="$(CBMC)"
+
+reproduce-week4-sequence: MEMORY = 8g
+reproduce-week4-sequence: image
+	mkdir -p build results
+	$(DOCKER_RUN) env WEEK4_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
+		make reproduce-week4-sequence-container CBMC="$(CBMC)"
+
+reproduce-week4-sequence-container:
+	@set -eu; \
+	platform=$$(uname -sm); \
+	memory=$$(cat /sys/fs/cgroup/memory.max); \
+	swap=$$(cat /sys/fs/cgroup/memory.swap.max); \
+	printf 'image=%s platform="%s" cpus=%s cpu.max="%s" memory.max=%s memory.swap.max=%s\n' \
+		"$${WEEK4_IMAGE_ID:?missing container image ID}" "$$platform" "$$(nproc)" \
+		"$$(cat /sys/fs/cgroup/cpu.max)" "$$memory" "$$swap"; \
+	if [ "$$platform" != 'Linux aarch64' ] || [ "$$memory" != '8589934592' ] || [ "$$swap" != '0' ]; then \
+		echo 'Week 4 sequence reproduction requires Linux ARM64, 8 GiB of memory and zero swap.' >&2; \
+		exit 1; \
+	fi
+	$(MAKE) upstream
+	@status=0; \
+	for mode in verify cover assumptions; do \
+		$(PYTHON) scripts/run_cbmc.py $$mode --target osmo-sequence --profile ns-ipv4 \
+			--capacity 1 --case arbitrary --bounds 8 --strategy slice --timeout 600 \
+			--cbmc "$(CBMC)" || status=1; \
+	done; \
+	exit $$status
 
 replay-container: upstream build/replay
 	$(PYTHON) scripts/replay_counterexample.py "$(CASE)" --binary build/replay

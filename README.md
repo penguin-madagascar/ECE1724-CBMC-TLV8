@@ -52,6 +52,7 @@ make image                      # Build the pinned ARM64 toolchain image
 make evaluate                   # Original-parser measured study
 make evaluate-week2             # Single-record TLV255 boundary: 8 GiB, 600 seconds per job
 make evaluate-week3             # Sequence study: 8 GiB, 600 seconds per job
+make reproduce-week4-sequence   # NS IPv4 sequence, K=1, N<=8: proof, coverage and assumptions
 make replay CASE=path/to/case.json
 ```
 
