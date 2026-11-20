@@ -97,6 +97,7 @@ experimental results. The image can be reused after cleaning.
 ## Contracts and evidence
 
 - [Week 3 sequence verification results and limits](docs/week3-summary.md)
+- [Week 2 single-record results and the TLV255 boundary](docs/week2-summary.md)
 - [Measured original-parser results and unresolved limits](docs/osmocom-results.md)
 - [Upstream encoding, API contracts, and verification scope](docs/upstream-contract.md)
 - [Implementation plan and acceptance](docs/implementation-plan.md)
