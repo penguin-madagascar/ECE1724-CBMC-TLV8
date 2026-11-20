@@ -25,7 +25,8 @@ GOALS = (
 
 
 def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None = None,
-             expected_properties: set | None = None, allow_empty_assumptions: bool = False) -> tuple[str, dict]:
+             expected_properties: set | None = None, expected_unwinds: set | None = None,
+             allow_empty_assumptions: bool = False) -> tuple[str, dict]:
     """Accept only explicit, complete successful properties or coverage goals."""
     if mode == "verify":
         raw_properties = [item for record in data if isinstance(record, dict)
@@ -55,6 +56,8 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
                        or item.get("propertyClass") == "unwind" for item in entries)
         if expected_properties is not None:
             complete = bool(expected_properties) and expected_properties <= set(identifiers)
+        if expected_unwinds is not None:
+            complete = complete and expected_unwinds <= set(identifiers)
         statuses = [record["cProverStatus"] for record in data if "cProverStatus" in record]
         success = (complete and bool(statuses) and all(s == "success" for s in statuses)
                    and all(item.get("status") == "SUCCESS" for item in entries))
@@ -278,6 +281,48 @@ def upstream_commit() -> str:
     return json.loads((ROOT / "config/upstream.lock.json").read_text())["libosmocore"]["commit"]
 
 
+def recorded_unwind_properties(config: dict, source: Path = UPSTREAM) -> set[str] | None:
+    """Dynamic property IDs observed in the pinned CBMC 6.11.0 experiments.
+
+    --show-properties lists properties before loop unrolling. Its output cannot
+    supply these IDs. An empty set denotes observed static loop completion;
+    None denotes a configuration without a recorded dynamic inventory.
+    """
+    target, case, bound = config["target"], config["case"], config["bound"]
+    if target != "baseline" and source.resolve() != UPSTREAM.resolve():
+        return None
+    capacity, profile = config["capacity"], config["profile"]
+    strategy = config.get("strategy", "default")
+    length = config.get("exact_length")
+    input_loops = {"make_input.unwind.0", "make_input.unwind.1", "check_input.unwind.0"}
+    sequence_loops = {"tlv_parse2.unwind.4", "reference_sequence.unwind.0"}
+
+    if length is None and capacity == 1:
+        if target == "baseline" and bound in (8, 16):
+            return {"harness.unwind.0", "harness.unwind.1"}
+        if target == "osmo-one" and strategy == "default" and (case, bound) in {
+                ("arbitrary", 8), ("arbitrary", 16), ("tvlv127", 129), ("tvlv128", 131)}:
+            return input_loops
+        if target == "osmo-sequence" and bound == 8 and (case, strategy) in {
+                ("arbitrary", "slice"), ("duplicate-smoke", "default")}:
+            return input_loops | sequence_loops
+    if target == "osmo-one" and case == "tlv255" and strategy == "default" and length in (256, 257):
+        return set()
+
+    # Week 3 exact-length jobs set the bound to the length and fix the query
+    # slot. A larger unwind bound can eliminate a dynamic assertion entirely.
+    measured_prefix = {("tlv8", 1): 11, ("tlv8", 2): 9, ("ns-ipv4", 1): 13, ("ns-ipv4", 2): 7}
+    if (target == "osmo-sequence" and case == "arbitrary" and strategy == "slice"
+            and length == bound and config.get("query_slot") is not None
+            and bound <= measured_prefix[profile, capacity]):
+        if length == 0:
+            return set() if config.get("null_kind") is not None else None
+        if length == 1 and profile == "tlv8":
+            return {"tlv_parse2.unwind.4"}
+        return sequence_loops
+    return None
+
+
 def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                       destination: Path, source: Path = UPSTREAM) -> dict:
     validate_configuration(config)
@@ -303,7 +348,10 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                       for path in source_inputs(target, source)},
            **measure(argv, log, log.with_suffix(".stderr"), timeout)}
     proof_failed = False
+    expected_unwinds = None
     if mode == "verify":
+        expected_unwinds = recorded_unwind_properties(config, source)
+        run["required_unwind_properties"] = sorted(expected_unwinds) if expected_unwinds is not None else None
         try:
             proof_data = json.loads(log.read_text())
         except json.JSONDecodeError:
@@ -359,6 +407,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                            and config.get("null_kind") == "null" and config.get("query_slot") is not None)
             verdict, counts = evaluate(mode, data, run["exitcode"], expected_goals=goals,
                                        expected_properties=expected_properties,
+                                       expected_unwinds=expected_unwinds,
                                        allow_empty_assumptions=allow_empty)
             if (mode == "verify" and target != "baseline" and verdict == "passed"
                     and (expected_properties is None or not complete_upstream_properties(data, config))):

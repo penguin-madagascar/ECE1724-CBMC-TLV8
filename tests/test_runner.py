@@ -355,13 +355,16 @@ class PartitionTests(unittest.TestCase):
                 patch.object(runner, "ROOT", Path(directory)), \
                 patch.object(runner, "measure", side_effect=measure), \
                 patch.object(runner, "source_inputs", return_value=[]):
-            run = runner.run_configuration("verify", self.config | {"exact_length": 0},
-                                           cbmc="cbmc", timeout=1, destination=Path(directory))
+            config = self.config | dict(strategy="slice", bound=0, exact_length=0,
+                                        query_slot=0, null_kind="null")
+            run = runner.run_configuration("verify", config, cbmc="cbmc", timeout=1,
+                                           destination=Path(directory))
             self.assertEqual(run["verdict"], "passed")
             self.assertEqual([timeout for argv, timeout in calls], [1, 0.8])
             self.assertEqual(calls[1][0], calls[0][0] + ["--show-properties"])
             self.assertEqual(run["wall_seconds"], 0.4)
             self.assertEqual(run["property_manifest"]["property_count"], 1)
+            self.assertEqual(run["required_unwind_properties"], [])
             self.assertIn("--unwinding-assertions", calls[1][0])
 
     def test_static_property_census_allows_statically_complete_loops(self):
@@ -374,7 +377,49 @@ class PartitionTests(unittest.TestCase):
             self.assertNotEqual(runner.evaluate("verify", data, 0, expected_properties=expected)[0], "passed")
         data[0]["result"].append({"property": "h.unwind.0", "status": "FAILURE"})
         self.assertEqual(runner.evaluate("verify", data, 0,
-                         expected_properties={"h.assertion.1"})[0], "failed")
+                         expected_properties={"h.assertion.1"}, expected_unwinds={"h.unwind.1"})[0], "failed")
+
+    def test_unwind_inventories_depend_on_the_measured_partition_and_source(self):
+        config = self.config | dict(strategy="slice", bound=1, exact_length=1, query_slot=0)
+        self.assertEqual(runner.recorded_unwind_properties(config), {"tlv_parse2.unwind.4"})
+        self.assertEqual(runner.recorded_unwind_properties(config | {"profile": "ns-ipv4"}),
+                         {"tlv_parse2.unwind.4", "reference_sequence.unwind.0"})
+        for change in ({"bound": 8}, {"strategy": "arrays"}, {"query_slot": None},
+                       {"bound": 10, "exact_length": 10}):
+            with self.subTest(change=change):
+                self.assertIsNone(runner.recorded_unwind_properties(config | change))
+        self.assertIsNone(runner.recorded_unwind_properties(config, Path("other-checkout")))
+        for length in (256, 257):
+            self.assertEqual(runner.recorded_unwind_properties(self.tlv255 | {"exact_length": length}), set())
+
+    def test_sequence_proof_requires_every_dynamic_unwind_in_addition_to_static_census(self):
+        config = dict(target="osmo-sequence", case="arbitrary", profile="ns-ipv4",
+                      capacity=1, bound=8, strategy="slice")
+        static = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records",
+                  "check_input.assertion.1": "input bytes are preserved"}
+        unwinds = {"make_input.unwind.0", "make_input.unwind.1", "check_input.unwind.0",
+                   "reference_sequence.unwind.0", "tlv_parse2.unwind.4"}
+
+        def measure(argv, stdout, stderr, timeout):
+            if "--show-properties" in argv:
+                data = [{"properties": [{"name": name} for name in static]}]
+            else:
+                properties = static | {name: "unwinding assertion" for name in unwinds - missing}
+                data = [{"result": [{"property": name, "description": desc, "status": "SUCCESS"}
+                                    for name, desc in properties.items()]}, {"cProverStatus": "success"}]
+            stdout.write_text(json.dumps(data))
+            return dict(timeout=False, exitcode=0, wall_seconds=0.1, user_seconds=0.1,
+                        system_seconds=0, peak_rss_bytes=100)
+
+        for missing in [set(), *({name} for name in sorted(unwinds)), unwinds]:
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(runner, "ROOT", Path(directory)), \
+                    patch.object(runner, "source_inputs", return_value=[]), \
+                    patch.object(runner, "measure", side_effect=measure):
+                run = runner.run_configuration("verify", config, cbmc="cbmc", timeout=1,
+                                               destination=Path(directory))
+                self.assertEqual(run["verdict"], "unresolved" if missing else "passed")
+                self.assertEqual(run["required_unwind_properties"], sorted(unwinds))
 
     def test_zero_assumptions_require_explicit_complete_census_and_opt_in(self):
         data = [{"goals": [], "totalGoals": 0, "goalsCovered": 0}]

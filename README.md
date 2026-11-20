@@ -116,6 +116,11 @@ Small-input experiments leave every existing byte unconstrained. Large length
 boundaries are separate directed experiments with their assumptions recorded.
 Proof and coverage run separately; passing coverage does not establish safety.
 Every proof checks all emitted safety, contract, and unwinding assertions.
+For configurations with a recorded CBMC 6.11.0 loop inventory, the runner
+also requires each expected post-unrolling property ID. Missing IDs produce
+an unresolved verdict. In `required_unwind_properties`, an empty list means
+the recorded run needed no dynamic unwinding assertions. A `null` value means
+the configuration has no recorded inventory.
 Results record source hashes, upstream revision, model, bounds, tool versions,
 commands, runtime, CPU use, and peak memory in unique run directories. Linux
 measurements and the historical macOS measurements are reported separately.
