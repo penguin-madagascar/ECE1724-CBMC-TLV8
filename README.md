@@ -50,9 +50,16 @@ or incomplete output remains unresolved, and the actual limit is recorded.
 ```sh
 make image                      # Build the pinned ARM64 toolchain image
 make evaluate                   # Original-parser measured study
+make evaluate-week2             # Single-record TLV255 boundary: 8 GiB, 600 seconds per job
 make evaluate-week3             # Sequence study: 8 GiB, 600 seconds per job
 make replay CASE=path/to/case.json
 ```
+
+`make evaluate-week2` checks one TLV8 record whose length byte is 255. It runs
+proof, coverage and assumption checks on the complete 257-byte record and the
+256-byte truncation together. A resource-limited check can retry those two
+input lengths separately. Both runs keep the tag and payload bytes arbitrary.
+The runner writes its measurements to a new directory under `results/week2/`.
 
 The [Week 3 plan](docs/week3-plan.md) adds a separate sequence study. It compares
 the original verification settings with formula slicing and array-representation

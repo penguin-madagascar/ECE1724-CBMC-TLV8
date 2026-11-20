@@ -37,7 +37,8 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 
 .PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream check-container check \
-	evaluate-container evaluate evaluate-week3-container evaluate-week3 replay-container replay clean
+	evaluate-container evaluate evaluate-week2-container evaluate-week2 \
+	evaluate-week3-container evaluate-week3 replay-container replay clean
 
 build:
 	mkdir -p build
@@ -126,6 +127,15 @@ evaluate-container: upstream test-upstream
 evaluate: image
 	mkdir -p build results
 	$(DOCKER_RUN) make evaluate-container TIMEOUT=$(TIMEOUT)
+
+evaluate-week2-container: upstream
+	$(PYTHON) scripts/run_week2.py --cbmc "$(CBMC)"
+
+evaluate-week2: MEMORY = 8g
+evaluate-week2: image
+	mkdir -p build results
+	$(DOCKER_RUN) env WEEK2_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
+		make evaluate-week2-container CBMC="$(CBMC)"
 
 evaluate-week3-container: upstream test-upstream
 	$(PYTHON) scripts/run_week3.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(WEEK3_MAX_BOUND)"
