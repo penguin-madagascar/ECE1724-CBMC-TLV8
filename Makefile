@@ -23,6 +23,7 @@ OSMO_PREFIX = $(abspath build/upstream/prefix-normal)
 OSMO_SANITIZED_PREFIX = $(abspath build/upstream/prefix-sanitize)
 STUDY_SOURCES = src/upstream_config.c verification/reference.c
 STUDY_HEADERS = include/study.h include/reference.h
+TVLV_SOURCES = src/upstream_config.c verification/tvlv_equivalence.c tests/test_tvlv_equivalence.c
 STUDY_CFLAGS = -std=gnu11 -Wall -Wextra -g -O1 -fno-omit-frame-pointer \
 	-ffunction-sections -fdata-sections -fvisibility=hidden -Iinclude
 NORMAL_FLAGS = $(shell PKG_CONFIG_PATH="$(OSMO_PREFIX)/lib/pkgconfig" pkg-config --cflags --libs libosmogsm libosmocore 2>/dev/null)
@@ -36,7 +37,8 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 	-e GIT_CONFIG_VALUE_0=/workspace $(IMAGE)
 
 .PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
-	check-baseline image upstream test-upstream check-container check \
+	check-baseline image upstream test-upstream test-tvlv-equivalence test-tvlv-equivalence-container \
+	check-container check \
 	evaluate-container evaluate evaluate-week2-container evaluate-week2 \
 	evaluate-week3-container evaluate-week3 reproduce-week4-sequence-container \
 	reproduce-week4-sequence replay-container replay clean
@@ -93,6 +95,25 @@ build/test_upstream_sanitized: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/test_upst
 		-fsanitize=address,undefined -fno-sanitize-recover=all \
 		$(STUDY_SOURCES) tests/test_upstream.c -Wl,--gc-sections \
 		$(SANITIZED_FLAGS) -Wl,-rpath,"$(OSMO_SANITIZED_PREFIX)/lib" -o $@
+
+build/test_tvlv_equivalence: $(TVLV_SOURCES) $(STUDY_HEADERS) | build upstream
+	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_NORMAL)/include" -I"$(OSMO_NORMAL)" \
+		-DTVLV_NATIVE -UNDEBUG $(TVLV_SOURCES) -Wl,--gc-sections \
+		$(NORMAL_FLAGS) -Wl,-rpath,"$(OSMO_PREFIX)/lib" -o $@
+
+build/test_tvlv_equivalence_sanitized: $(TVLV_SOURCES) $(STUDY_HEADERS) | build upstream
+	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_SANITIZE)/include" -I"$(OSMO_SANITIZE)" \
+		-fsanitize=address,undefined -fno-sanitize-recover=all \
+		-DTVLV_NATIVE -UNDEBUG $(TVLV_SOURCES) -Wl,--gc-sections \
+		$(SANITIZED_FLAGS) -Wl,-rpath,"$(OSMO_SANITIZED_PREFIX)/lib" -o $@
+
+test-tvlv-equivalence-container: build/test_tvlv_equivalence build/test_tvlv_equivalence_sanitized
+	./build/test_tvlv_equivalence
+	./build/test_tvlv_equivalence_sanitized
+
+test-tvlv-equivalence: image
+	mkdir -p build results
+	$(DOCKER_RUN) make test-tvlv-equivalence-container
 
 build/replay: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/replay_driver.c | build upstream
 	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_SANITIZE)/include" -I"$(OSMO_SANITIZE)" \
