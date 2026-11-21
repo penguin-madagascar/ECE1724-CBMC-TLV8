@@ -14,6 +14,9 @@ MAX_PAYLOAD = 8
 MAX_WIRE = 3 + MAX_PAYLOAD + 2
 TIMEOUT = 600
 COVER_LABELS = {"cover_pair_empty", "cover_pair_maximum", "cover_pair_first_tag", "cover_pair_last_tag"}
+# The static census precedes symbolic loop unrolling in pinned CBMC 6.11.0.
+PAYLOAD_UNWINDS = {"check_form.unwind.0", "check_form.unwind.1"}
+UNWINDS = {"one": PAYLOAD_UNWINDS, "sequence": PAYLOAD_UNWINDS | {"tlv_parse2.unwind.4"}}
 SHARED_CONTRACTS = {
     "pair: decoded length matches the shared length",
     "pair: payload starts at this form's header boundary",
@@ -80,6 +83,7 @@ def check_result(run: dict, data: list, inventory: set[str]) -> None:
 
     names = runner.cover_labels_at_source(data, HARNESS, "check_tvlv_pair") if mode == "cover" else {}
     verdict, counts = runner.evaluate(mode, data, run["exitcode"], expected_properties=inventory,
+                                      expected_unwinds=UNWINDS[run["entry"]],
                                       expected_goals=set(names))
     run.update(verdict=verdict, status_counts=counts)
     if run["timeout"]:
