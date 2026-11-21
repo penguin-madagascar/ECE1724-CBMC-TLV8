@@ -38,6 +38,7 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 
 .PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream test-tvlv-equivalence test-tvlv-equivalence-container \
+	verify-tvlv-equivalence verify-tvlv-equivalence-container \
 	check-container check \
 	evaluate-container evaluate evaluate-week2-container evaluate-week2 \
 	evaluate-week3-container evaluate-week3 reproduce-week4-sequence-container \
@@ -114,6 +115,15 @@ test-tvlv-equivalence-container: build/test_tvlv_equivalence build/test_tvlv_equ
 test-tvlv-equivalence: image
 	mkdir -p build results
 	$(DOCKER_RUN) make test-tvlv-equivalence-container
+
+verify-tvlv-equivalence: MEMORY = 8g
+verify-tvlv-equivalence: image
+	mkdir -p build results
+	$(DOCKER_RUN) env TVLV_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
+		make verify-tvlv-equivalence-container
+
+verify-tvlv-equivalence-container: upstream
+	$(PYTHON) scripts/tvlv_equivalence.py
 
 build/replay: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/replay_driver.c | build upstream
 	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_SANITIZE)/include" -I"$(OSMO_SANITIZE)" \

@@ -426,9 +426,13 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
 
 
 def observed_cover_names(data: list, target: str) -> dict[str, str]:
-    """Resolve COV goals using their actual source location after preprocessing."""
     function = "harness_one" if target == "osmo-one" else "harness_sequence"
-    lines = (ROOT / "verification/upstream_harness.c").read_text().splitlines()
+    return cover_labels_at_source(data, ROOT / "verification/upstream_harness.c", function)
+
+
+def cover_labels_at_source(data: list, harness: Path, function: str) -> dict[str, str]:
+    """Resolve COV goals using their actual source location after preprocessing."""
+    lines = harness.read_text().splitlines()
     names = {}
     if not isinstance(data, list):
         return names
@@ -441,7 +445,7 @@ def observed_cover_names(data: list, target: str) -> dict[str, str]:
             location = goal.get("sourceLocation", {})
             if not isinstance(location, dict) or not isinstance(location.get("file", ""), str):
                 return {}
-            if location.get("function") != function or Path(location.get("file", "")).name != "upstream_harness.c":
+            if location.get("function") != function or Path(location.get("file", "")).name != harness.name:
                 continue
             try:
                 index = int(location.get("line", "")) - 2
