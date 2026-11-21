@@ -98,6 +98,7 @@ experimental results. The image can be reused after cleaning.
 ## Contracts and evidence
 
 - [Encoding rules, reference model, CBMC assertions and measured bounds](docs/encoding-proof-map.md)
+- [NS TvLV short/long equivalence proof and full-length native sweep](docs/tvlv-equivalence.md)
 - [TLV8 K=2 follow-up covering all checks through nine bytes](docs/tlv8-k2-coverage-followup.md)
 - [Week 4 reproduction of the TLV255 boundary and NS IPv4 sequence results](docs/week4-reproduction.md)
 - [Week 3 sequence verification results and limits](docs/week3-summary.md)
