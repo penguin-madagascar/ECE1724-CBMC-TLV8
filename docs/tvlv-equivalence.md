@@ -11,22 +11,20 @@ Both calls use the same tag T, length L and payload P. The short wire is `[T, 0x
 | `tlv_parse_one` | Both calls succeed with tag T, length L and the exact bytes P. The payload begins at offsets 2 and 3. The return values are L+2 and L+3. At L=0 the pointer is checked without reading through it. |
 | `tlv_parse2`, K=1, initial LV prefixes disabled | Appending the same two-byte TV record `[0x0a, V]` to both wires yields two records in each. The retained TvLV entry has the expected length, pointer and contents. The TV entry has length one, value V and offset L+3 or L+4. Every other tag is absent. |
 
-The harness constructs the two inputs independently from shared data and requires each decoding to match it. An arbitrary query tag checks every absent slot in the sequence proof. The two entry points call the original parser. [Paired CBMC and native checks](../verification/tvlv_equivalence.c)
+The harness copies the same L bytes from one unconstrained 127-byte source into each wire. A single unrestricted byte index `i` selects the assertion in both calls. For every `i < L`, the returned byte must equal source byte `i`. Since both the index and the source are arbitrary, this checks every byte of every payload. At L=0 the harness checks the offsets and lengths without copying or dereferencing the empty interval. An independent query tag checks every absent slot in the sequence. [Harness](../verification/tvlv_equivalence.c) · [CBMC memory primitives](https://diffblue.github.io/cbmc/cprover-manual/md_api.html) · [Pinned CBMC memcpy model](https://github.com/diffblue/cbmc/blob/cbmc-6.11.0/src/ansi-c/library/string.c#L588-L605)
 
-## Experimental results
+## Full common-domain proof
 
-Both relations were proved for every payload through eight bytes. Wall times below are per CBMC process. The property totals include instrumented safety and loop checks.
+CBMC proved both relations for all seven TvLV tags, all lengths 0–127 and arbitrary payloads at each length. Each entry ran as one symbolic domain. The sequence uses a single additional TV record with an arbitrary value and K=1. Length 128 has no short representation. Other suffix structures and PDU-level validation fall outside these two claims.
 
-| Entry | Successful properties | Proof time | Peak RSS, proof | Coverage goals | Assumption goals |
+| Entry | Successful properties | Proof time | Peak proof RSS | Coverage goals | Assumption goals |
 |---|---:|---:|---:|---:|---:|
-| Single record | 680 | 3.015 s | 188.8 MiB | 4/4 | 6/6 |
-| TvLV followed by TV | 681 | 137.805 s | 1,371.8 MiB | 4/4 | 6/6 |
+| Single record | 702 | 1.869 s | 60.1 MiB | 5/5 | 6/6 |
+| TvLV followed by TV | 703 | 126.100 s | 854.5 MiB | 5/5 | 6/6 |
 
-Each proof contained the full separately generated inventory of 678 static property IDs. The two additional single-record IDs were the unwind checks for copying and reading the payload. The sequence also required the upstream record-loop unwind check. Removing any one of these required IDs from an otherwise successful log causes the result checker to report `unresolved`.
+Both proofs include all 702 static properties, including the `memcpy` preconditions for valid source and destination ranges and disjoint storage. The sequence proof includes one further property, `tlv_parse2.unwind.4`, for the upstream record loop. With unwinding assertions enabled, the solver property IDs must match the static manifest plus the dynamic IDs present in the symbolic-execution trace. The five coverage goals witness successful pairs at L=0, L=127, the last byte of the maximum payload (i=126), and the lowest and highest tags. All six before/after goals for the tag, length and allocation assumptions are reachable in each entry.
 
-The symbolic runs range over all seven tags, all lengths 0–8 and every byte of the payload. The suffix value and queried tag are unrestricted. Each entry's four coverage goals witness successful pairs at lengths 0 and 8 and tags 0x00 and 0x06. The six assumption goals check reachability before and after the tag bound, length bound and successful-allocation assumption. Coverage is measured separately from the proofs with unwinding assertions.
-
-The native sweep covers all seven tags and all 128 lengths shared by the encodings. It tries all-zero, all-0xff and position-dependent payloads and queries the absent tag 0xff. Ordinary and ASan/UBSan builds each passed **2,688 single-record pairs and 2,688 sequence pairs**. The lengths 9–127 therefore have concrete test evidence for three payload patterns. Arbitrary payloads at those lengths remain an open proof domain. L=128 has no short representation. [Native sweep](../tests/test_tvlv_equivalence.c)
+Ordinary and ASan/UBSan native builds each passed **2,688 single-record pairs and 2,688 pairs with a TV suffix**. These checks compare every payload byte for three concrete patterns at each of the 128 lengths and seven tags. [Native sweep](../tests/test_tvlv_equivalence.c)
 
 ## Reproduce
 
@@ -37,6 +35,8 @@ make test-tvlv-equivalence
 make verify-tvlv-equivalence
 ```
 
-The second command preserves the commands, raw CBMC JSON, exit codes, resource measurements and input hashes under `results/tvlv-equivalence/`. Each CBMC process has a 600-second budget. Proofs use formula slicing, a global unwind of 14 and three unwind steps for the two-record parser loop, with unwinding assertions enabled. [Experiment runner](../scripts/tvlv_equivalence.py)
+The proof command writes a new directory under `results/tvlv-equivalence/` containing both static manifests, proof and coverage logs, assumptions logs, and a summary with commands, input hashes and resource measurements. Each CBMC process has a 600-second budget. The maximum wire size is 132 bytes including the TV suffix. The global unwind bound is 133 and the two-record parser loop uses three steps including termination. [Experiment runner](../scripts/tvlv_equivalence.py)
 
-The retained run is `results/tvlv-equivalence/20261121T024019-2505892629/`, measured on clean project revision `76eece9` with CBMC 6.11.0 on Linux ARM64, an 8 GiB container limit and zero additional swap. The measured image ID was `sha256:01c2a9fe402f16e6d489d33b0030301175f5c099f0a933e0c1339ae9713c419e`. The upstream revision was `73fed749b1e0ccb8f55226adab0f023561e51ed3`. The eight original CBMC logs were rechecked at `e8887fc` with the required dynamic IDs. This second check used the same solver commands and proof inputs. The run's `summary.json` records all measurements and `proof-audit.json` records the recheck.
+The measured run was `20261121T025252-411345914f` on clean project revision `943574d`, with CBMC 6.11.0 on Linux ARM64, an 8 GiB cgroup limit and zero additional swap. Image ID `sha256:5037ed852a198d9750585b04b33e6cb2e5c9019ad1faf148b83ed8663425d726`. Upstream revision `73fed749b1e0ccb8f55226adab0f023561e51ed3`.
+
+The earlier 0–8 byte pilot is retained as `20261121T024019-2505892629` on revision `76eece9`. That harness checked each byte in a loop and produced 680 and 681 successful properties for the respective entries. [Pilot report](https://github.com/penguin-madagascar/ECE1724-CBMC-TLV8/blob/f547cef/docs/tvlv-equivalence.md)
