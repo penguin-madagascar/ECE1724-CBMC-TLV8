@@ -5,18 +5,19 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 
 import run_cbmc as runner
 
 
 HARNESS = runner.ROOT / "verification/tvlv_equivalence.c"
-MAX_PAYLOAD = 8
+MAX_PAYLOAD = 127
 MAX_WIRE = 3 + MAX_PAYLOAD + 2
 TIMEOUT = 600
-COVER_LABELS = {"cover_pair_empty", "cover_pair_maximum", "cover_pair_first_tag", "cover_pair_last_tag"}
+COVER_LABELS = {"cover_pair_empty", "cover_pair_maximum", "cover_pair_last_byte",
+                "cover_pair_first_tag", "cover_pair_last_tag"}
 # The static census precedes symbolic loop unrolling in pinned CBMC 6.11.0.
-PAYLOAD_UNWINDS = {"check_form.unwind.0", "check_form.unwind.1"}
-UNWINDS = {"one": PAYLOAD_UNWINDS, "sequence": PAYLOAD_UNWINDS | {"tlv_parse2.unwind.4"}}
+UNWINDS = {"one": set(), "sequence": {"tlv_parse2.unwind.4"}}
 SHARED_CONTRACTS = {
     "pair: decoded length matches the shared length",
     "pair: payload starts at this form's header boundary",
@@ -71,6 +72,25 @@ def run_job(destination: Path, entry: str, mode: str) -> tuple[dict, list]:
     return run, data
 
 
+def traced_unwind_properties(data: list) -> set[str] | None:
+    """Use the verbose symex diagnostics to inventory loops reaching their bound."""
+    unwinds = set()
+    saw_loop_trace = False
+    for record in data:
+        message = record.get("messageText", "")
+        if not isinstance(message, str):
+            return None
+        if message.startswith("Unwinding loop "):
+            saw_loop_trace = True
+        if message.startswith("Not unwinding loop "):
+            match = re.match(r"Not unwinding loop (\S+)\.(\d+) iteration \d+\b", message)
+            if not match:
+                return None
+            unwinds.add(f"{match[1]}.unwind.{match[2]}")
+    # Constructors always run here, including when every loop terminates statically.
+    return unwinds if saw_loop_trace else None
+
+
 def check_result(run: dict, data: list, inventory: set[str]) -> None:
     mode = run["mode"]
     if mode == "properties":
@@ -96,8 +116,13 @@ def check_result(run: dict, data: list, inventory: set[str]) -> None:
         labels = {prop.get("description") for prop in properties}
         required = CONTRACTS[run["entry"]]
         run["checked_contracts"] = sorted(required & labels)
-        run["unwind_properties"] = sorted(prop["property"] for prop in properties if ".unwind." in prop["property"])
-        if not required <= labels:
+        identifiers = {prop["property"] for prop in properties}
+        unwinds = {identifier for identifier in identifiers if ".unwind." in identifier}
+        traced = traced_unwind_properties(data)
+        run["unwind_properties"] = sorted(unwinds)
+        run["traced_unwind_properties"] = sorted(traced) if traced is not None else None
+        if (not required <= labels or unwinds != UNWINDS[run["entry"]] or traced != unwinds
+                or identifiers != inventory | unwinds):
             run["verdict"] = "unresolved"
     elif mode == "cover":
         run["named_goals"] = names

@@ -1,7 +1,8 @@
 #include "study.h"
+#include <string.h>
 
 #ifndef MAX_PAYLOAD
-#define MAX_PAYLOAD 8
+#define MAX_PAYLOAD 127
 #endif
 
 _Static_assert(MAX_PAYLOAD > 0 && MAX_PAYLOAD <= 127, "short-form payload range");
@@ -12,6 +13,7 @@ enum { TV_TAG = 0x0a };
 #define CHECK(test, message) assert(test)
 #define ALLOCATED(test) assert(test)
 #else
+extern uint8_t nondet_uint8_t(void);
 #define CHECK(test, message) __CPROVER_assert(test, message)
 #define ALLOCATED(test) __CPROVER_assume(test)
 #endif
@@ -19,7 +21,7 @@ enum { TV_TAG = 0x0a };
 /* Each decoding is checked against the original bytes shared by the pair. */
 static int check_form(uint8_t tag, uint8_t length, const uint8_t *payload,
                       bool long_form, bool with_tv, uint8_t tv_value,
-                      uint8_t query_tag)
+                      uint8_t query_tag, uint8_t byte_index)
 {
     const size_t header = long_form ? 3u : 2u;
     const size_t consumed = header + length;
@@ -33,8 +35,8 @@ static int check_form(uint8_t tag, uint8_t length, const uint8_t *payload,
     } else {
         wire[1] = (uint8_t)(0x80u | length);
     }
-    for (size_t i = 0; i < length; ++i)
-        wire[header + i] = payload[i];
+    if (length != 0)
+        memcpy(wire + header, payload, length);
     if (with_tv) {
         wire[consumed] = TV_TAG;
         wire[consumed + 1] = tv_value;
@@ -70,8 +72,14 @@ static int check_form(uint8_t tag, uint8_t length, const uint8_t *payload,
     if (result >= 0) {
         CHECK(value_length == length, "pair: decoded length matches the shared length");
         CHECK(value == wire + header, "pair: payload starts at this form's header boundary");
-        for (size_t i = 0; i < length; ++i)
-            CHECK(value[i] == payload[i], "pair: decoded bytes match the common payload");
+#ifdef TVLV_NATIVE
+        (void)byte_index;
+        if (length != 0)
+            CHECK(memcmp(value, payload, length) == 0, "pair: decoded bytes match the common payload");
+#else
+        if (byte_index < length)
+            CHECK(value[byte_index] == payload[byte_index], "pair: decoded bytes match the common payload");
+#endif
     }
     free(wire);
     return result;
@@ -80,8 +88,13 @@ static int check_form(uint8_t tag, uint8_t length, const uint8_t *payload,
 void check_tvlv_pair(uint8_t tag, uint8_t length, const uint8_t *payload,
                      bool with_tv, uint8_t tv_value, uint8_t query_tag)
 {
-    int short_result = check_form(tag, length, payload, false, with_tv, tv_value, query_tag);
-    int long_result = check_form(tag, length, payload, true, with_tv, tv_value, query_tag);
+#ifdef TVLV_NATIVE
+    const uint8_t byte_index = 0;  /* The native build compares the complete payload. */
+#else
+    const uint8_t byte_index = nondet_uint8_t();
+#endif
+    int short_result = check_form(tag, length, payload, false, with_tv, tv_value, query_tag, byte_index);
+    int long_result = check_form(tag, length, payload, true, with_tv, tv_value, query_tag, byte_index);
     if (with_tv) {
         CHECK(short_result == long_result, "pair: sequence counts agree");
     } else {
@@ -94,6 +107,8 @@ cover_pair_empty:
     __CPROVER_cover(decoded && length == 0);
 cover_pair_maximum:
     __CPROVER_cover(decoded && length == MAX_PAYLOAD);
+cover_pair_last_byte:
+    __CPROVER_cover(decoded && length == MAX_PAYLOAD && byte_index == MAX_PAYLOAD - 1);
 cover_pair_first_tag:
     __CPROVER_cover(decoded && tag == 0);
 cover_pair_last_tag:
@@ -102,8 +117,6 @@ cover_pair_last_tag:
 }
 
 #ifndef TVLV_NATIVE
-extern uint8_t nondet_uint8_t(void);
-
 static void symbolic_pair(bool with_tv)
 {
     uint8_t tag = nondet_uint8_t();
@@ -111,8 +124,7 @@ static void symbolic_pair(bool with_tv)
     uint8_t length = nondet_uint8_t();
     __CPROVER_assume(length <= MAX_PAYLOAD);
     uint8_t payload[MAX_PAYLOAD];
-    for (size_t i = 0; i < MAX_PAYLOAD; ++i)
-        payload[i] = nondet_uint8_t();
+    __CPROVER_havoc_object(payload);
     check_tvlv_pair(tag, length, payload, with_tv, nondet_uint8_t(), nondet_uint8_t());
 }
 
