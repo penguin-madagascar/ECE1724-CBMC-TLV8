@@ -152,8 +152,13 @@ def validate_configuration(config: dict) -> None:
                     or slot is not None or null_kind is not None):
                 raise ValueError("single-record TLV255 partitions require bound 257, capacity 1, "
                                  "and exact_length 256 or 257 only")
+        elif target == "osmo-sequence" and case == "tvlv128-tv":
+            if (config["bound"] != 133 or config["capacity"] != 1 or length not in (132, 133)
+                    or slot is not None or null_kind is not None):
+                raise ValueError("TvLV128 + TV partitions require bound 133, capacity 1, "
+                                 "and exact_length 132 or 133 only")
         elif target != "osmo-sequence" or case != "arbitrary":
-            raise ValueError("partitions require osmo-sequence/arbitrary or osmo-one/tlv255")
+            raise ValueError("this target and case do not support partitions")
         if slot is not None and (type(slot) is not int or not 0 <= slot < config["capacity"]):
             raise ValueError("query_slot must be an integer in 0..capacity-1")
         if null_kind is not None and (length != 0 or null_kind not in ("null", "nonnull")):
@@ -202,6 +207,8 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
         for include in (ROOT / "include", source / "include", ROOT / "build/upstream/normal",
                         ROOT / "build/upstream/normal/include", Path("/usr/include")):
             argv += ["-I", str(include)]
+        # The directed TvLV128 + TV wire has two records, including its truncated variant.
+        record_unwind = 3 if case == "tvlv128-tv" else bound // 2 + 1
         argv += ["--function", "harness_one" if target == "osmo-one" else "harness_sequence",
                  "--gcc", "--c11", "--arch", "arm64", "--os", "linux", "--drop-unused-functions",
                  f"-DSTUDY_PROFILE={int(profile == 'ns-ipv4')}", f"-DCAPACITY={capacity}",
@@ -210,7 +217,7 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
                  "--unwind", str(bound + 1), "--unwindset", "on_dso_load_tlv.0:257,on_dso_load_tlv.1:257,on_dso_load_study_tlv8.0:257,"
                  f"tlv_parse2.0:{capacity + 1},tlv_parse2.1:{capacity + 1},"
                  f"tlv_parse2.2:{capacity + 1},tlv_parse2.3:{capacity + 1},"
-                 f"tlv_parse2.4:{bound // 2 + 1},reference_sequence.0:{bound // 2 + 1}"]
+                 f"tlv_parse2.4:{record_unwind},reference_sequence.0:{record_unwind}"]
     argv += STRATEGIES[strategy]
     if exact_length is not None:
         argv.append(f"-DEXACT_LENGTH={exact_length}")
@@ -224,6 +231,8 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
                  "--signed-overflow-check", "--unsigned-overflow-check",
                  "--div-by-zero-check", "--undefined-shift-check",
                  "--unwinding-assertions", "--trace"]
+        if case == "tvlv128-tv" and exact_length is not None:
+            argv += ["--verbosity", "9"]
     else:
         if mode == "cover":
             argv.append("-DENABLE_COVERAGE")
@@ -308,6 +317,9 @@ def recorded_unwind_properties(config: dict, source: Path = UPSTREAM) -> set[str
             return input_loops | sequence_loops
     if target == "osmo-one" and case == "tlv255" and strategy == "default" and length in (256, 257):
         return set()
+    if (target == "osmo-sequence" and profile == "ns-ipv4" and case == "tvlv128-tv"
+            and capacity == 1 and bound == 133 and strategy == "slice" and length in (132, 133)):
+        return sequence_loops
 
     # Week 3 exact-length jobs set the bound to the length and fix the query
     # slot. A larger unwind bound can eliminate a dynamic assertion entirely.
@@ -469,6 +481,9 @@ def complete_upstream_properties(data: list, config: dict) -> bool:
                 else "sequence: exact status and count including dropped records"}
     if config["target"] == "osmo-one" and config["case"] == "tlv255" and config.get("exact_length") != 256:
         required.update(("one: encoded tag", "one: payload length", "one: payload starts at exact wire offset"))
+    if config["case"] == "tvlv128-tv" and config.get("exact_length") != 132:
+        required.update(("sequence: first K occurrence offsets and absent slots",
+                         "sequence: first K occurrence lengths and absent slots"))
     if config["bound"] > 0 and config.get("exact_length") != 0:
         required.add("input bytes are preserved")
     descriptions = {item.get("description") for item in properties

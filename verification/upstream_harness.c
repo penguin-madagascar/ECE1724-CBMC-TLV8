@@ -28,6 +28,13 @@ _Static_assert(EXACT_LENGTH == 256 || EXACT_LENGTH == 257, "TLV255 partition len
 #if defined(QUERY_SLOT) || defined(EMPTY_NULL)
 #error Single-record TLV255 partitions split by length only
 #endif
+#elif BOUNDARY_CASE == 4
+_Static_assert(STUDY_PROFILE == 1 && CAPACITY == 1 && MAX_INPUT == 133,
+               "TvLV128 + TV partition requires NS IPv4, capacity 1 and bound 133");
+_Static_assert(EXACT_LENGTH == 132 || EXACT_LENGTH == 133, "TvLV128 + TV partition length");
+#if defined(QUERY_SLOT) || defined(EMPTY_NULL)
+#error TvLV128 + TV partitions split by length only
+#endif
 #else
 _Static_assert(BOUNDARY_CASE == 0, "other partitions require arbitrary inputs");
 #endif
