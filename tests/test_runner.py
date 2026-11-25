@@ -392,6 +392,15 @@ class PartitionTests(unittest.TestCase):
         for length in (256, 257):
             self.assertEqual(runner.recorded_unwind_properties(self.tlv255 | {"exact_length": length}), set())
 
+    def test_ns_ipv4_slot_zero_unwind_inventory_reaches_fourteen_bytes(self):
+        config = self.config | dict(profile="ns-ipv4", capacity=1, strategy="slice",
+                                    bound=14, exact_length=14, query_slot=0)
+        self.assertEqual(runner.recorded_unwind_properties(config),
+                         {"tlv_parse2.unwind.4", "reference_sequence.unwind.0"})
+        for change in ({"bound": 15, "exact_length": 15}, {"capacity": 2}, {"profile": "tlv8"}):
+            with self.subTest(change=change):
+                self.assertIsNone(runner.recorded_unwind_properties(config | change))
+
     def test_sequence_proof_requires_every_dynamic_unwind_in_addition_to_static_census(self):
         config = dict(target="osmo-sequence", case="arbitrary", profile="ns-ipv4",
                       capacity=1, bound=8, strategy="slice")

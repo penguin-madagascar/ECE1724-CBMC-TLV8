@@ -323,7 +323,7 @@ def recorded_unwind_properties(config: dict, source: Path = UPSTREAM) -> set[str
 
     # Week 3 exact-length jobs set the bound to the length and fix the query
     # slot. A larger unwind bound can eliminate a dynamic assertion entirely.
-    measured_prefix = {("tlv8", 1): 11, ("tlv8", 2): 9, ("ns-ipv4", 1): 13, ("ns-ipv4", 2): 7}
+    measured_prefix = {("tlv8", 1): 11, ("tlv8", 2): 9, ("ns-ipv4", 1): 14, ("ns-ipv4", 2): 7}
     if (target == "osmo-sequence" and case == "arbitrary" and strategy == "slice"
             and length == bound and config.get("query_slot") is not None
             and bound <= measured_prefix[profile, capacity]):
