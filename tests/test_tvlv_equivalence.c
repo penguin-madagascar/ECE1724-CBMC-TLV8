@@ -13,7 +13,7 @@ void check_tvlv_pair(uint8_t tag, uint8_t length, const uint8_t *payload,
 int main(void)
 {
     uint8_t payload[127];
-    unsigned pairs = 0;
+    unsigned pairs[2] = {0};
 
     for (unsigned tag = 0; tag <= 6; ++tag) {
         for (unsigned length = 0; length <= sizeof(payload); ++length) {
@@ -25,12 +25,16 @@ int main(void)
                         payload[i] = (uint8_t)(i * 17 + length + tag);
                 }
                 uint8_t suffix = (uint8_t)(tag + length + pattern);
-                check_tvlv_pair(tag, length, payload, false, suffix, 0xff);
-                check_tvlv_pair(tag, length, payload, true, suffix, 0xff);
-                ++pairs;
+                for (unsigned with_tv = 0; with_tv <= 1; ++with_tv) {
+                    check_tvlv_pair(tag, length, payload, with_tv, suffix, 0xff);
+                    ++pairs[with_tv];
+                }
             }
         }
     }
-    printf("PASS: %u single-record pairs and %u pairs with a TV suffix\n", pairs, pairs);
-    return 0;
+    const unsigned expected = 7 * 128 * 3;
+    bool complete = pairs[0] == expected && pairs[1] == expected;
+    printf("%s: %u single-record pairs and %u pairs with a TV suffix\n",
+           complete ? "PASS" : "FAIL", pairs[0], pairs[1]);
+    return complete ? 0 : 1;
 }
