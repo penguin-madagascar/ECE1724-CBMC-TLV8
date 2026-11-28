@@ -274,6 +274,10 @@ int main(void)
     sequence_prefixes("long TvLV and truncated TV prefixes", STUDY_NS_IPV4,
         long128, sizeof long128, long_layout,
         sizeof long_layout / sizeof long_layout[0]);
+#ifdef REFERENCE_ONLY
+    printf("PASS: %u reference-only fixtures and sequence prefixes\n", cases);
+#else
     printf("PASS: %u upstream/reference fixtures and sequence prefixes\n", cases);
+#endif
     return EXIT_SUCCESS;
 }

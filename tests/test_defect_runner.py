@@ -2,7 +2,10 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +14,17 @@ import run_defect_experiments as runner
 
 
 class DefectRunnerTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("cc"), "requires a C compiler")
+    def test_reference_only_build_cannot_supply_native_fixture_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "test-reference.exe"
+            subprocess.run(["cc", "-std=c11", "-DREFERENCE_ONLY", "-Iinclude",
+                            "tests/test_upstream.c", "verification/reference.c", "-o", str(binary)],
+                           cwd=runner.ROOT, check=True)
+            report = subprocess.check_output([str(binary)], text=True)
+        self.assertIn("reference-only fixtures", report)
+        self.assertFalse(runner.validate_output("upstream_native", report))
+
     def test_recovering_sanitizer_overrides_pass_marker(self):
         marker = "PASS: 871 upstream/reference fixtures and sequence prefixes\n"
         diagnostic = "test.c:4: runtime error: signed integer overflow\n"
