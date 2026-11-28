@@ -27,16 +27,18 @@ class TvLVBoundaryTests(unittest.TestCase):
                     runner.validate_configuration(config | change)
 
     def test_length_specific_contracts(self):
-        common = {"sequence: exact status and count including dropped records", "input bytes are preserved"}
-        fields = {"sequence: first K occurrence offsets and absent slots",
-                  "sequence: first K occurrence lengths and absent slots"}
+        common = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records",
+                  "check_input.assertion.1": "input bytes are preserved"}
+        fields = {"harness_sequence.assertion.2": "sequence: first K occurrence offsets and absent slots",
+                  "harness_sequence.assertion.3": "sequence: first K occurrence lengths and absent slots"}
         for config in boundary.CONFIGS:
             required = common if config["exact_length"] == 132 else common | fields
-            def evidence(labels):
-                return [{"result": [{"description": label} for label in labels]}]
+            def evidence(contracts):
+                return [{"result": [{"property": key, "description": label} for key, label in contracts.items()]}]
             self.assertTrue(runner.complete_upstream_properties(evidence(required), config))
-            for label in required:
-                self.assertFalse(runner.complete_upstream_properties(evidence(required - {label}), config))
+            for missing in required:
+                partial = {key: label for key, label in required.items() if key != missing}
+                self.assertFalse(runner.complete_upstream_properties(evidence(partial), config))
 
     def test_coverage_requires_both_full_inventories_and_the_correct_outcomes(self):
         runs = [config | dict(mode="cover", timeout=False, exitcode=0, coverage_complete=True,

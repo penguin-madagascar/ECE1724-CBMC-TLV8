@@ -142,23 +142,6 @@ def read_report(path, expected):
     return json.loads(data)
 
 
-def check_partition_contracts(name, config, properties):
-    length = config["exact_length"]
-    required = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records"}
-    if length:
-        required["check_input.assertion.1"] = "input bytes are preserved"
-    # An empty sequence succeeds with absent slots. A one-byte NS IPv4 input
-    # cannot form a record. Every larger length here admits a short TvLV.
-    if length != 1:
-        required.update({
-            "harness_sequence.assertion.2": "sequence: first K occurrence offsets and absent slots",
-            "harness_sequence.assertion.3": "sequence: first K occurrence lengths and absent slots",
-        })
-    descriptions = {p["property"]: p.get("description") for p in properties}
-    for identifier, text in required.items():
-        require(descriptions.get(identifier) == text, f"{name}: missing contract {identifier}")
-
-
 def check(folder, expected_index=None):
     index_path = folder / "index.json"
     index = (read_report(index_path, expected_index) if expected_index else
@@ -196,11 +179,10 @@ def check(folder, expected_index=None):
                 loops = runner.recorded_unwind_properties(config)
                 verdict, counts = runner.evaluate(mode, data, 0, expected_properties=static,
                                                   expected_unwinds=loops)
-                require(verdict == "passed" and runner.complete_upstream_properties(data, config),
-                        f"{name}: incomplete or unsuccessful proof")
-                properties = [p for rec in data for p in rec.get("result", [])]
-                check_partition_contracts(name, config, properties)
-                reported = {p["property"] for p in properties}
+                require(verdict == "passed", f"{name}: incomplete or unsuccessful proof")
+                missing = runner.missing_upstream_contracts(data, config)
+                require(not missing, f"{name}: missing contract {', '.join(sorted(missing))}")
+                reported = {p["property"] for rec in data for p in rec.get("result", [])}
                 require(loops is not None and reported == static | loops, f"{name}: wrong proof inventory")
                 kind = "empty_null" if config["null_kind"] == "null" else "other_partitions"
                 expected = SPEC["static_inventories"][kind]

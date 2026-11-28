@@ -552,25 +552,38 @@ def complete_baseline_properties(data: list, bound: int, inventory: set) -> bool
     return static == inventory and required <= descriptions
 
 
-def complete_upstream_properties(data: list, config: dict) -> bool:
-    """Require evidence for the unconditional and known-reachable contracts.
+def missing_upstream_contracts(data: list, config: dict) -> set[str]:
+    """Identify source assertions missing from domains where their guards can run."""
+    length = config.get("exact_length")
+    if config["target"] == "osmo-one":
+        required = {"harness_one.assertion.1": "one: exact status and consumption"}
+        # Both profiles have a two-byte minimum record. The 256-byte TLV255
+        # partition contains only the truncated form of that directed record.
+        if config["bound"] >= 2 and not (config["case"] == "tlv255" and length == 256):
+            required.update({
+                "harness_one.assertion.2": "one: encoded tag",
+                "harness_one.assertion.3": "one: payload length",
+                "harness_one.assertion.4": "one: payload starts at exact wire offset",
+            })
+    else:
+        required = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records"}
+        # An arbitrary sequence may be empty. Exact length one cannot hold a
+        # complete record. The 132-byte TvLV128 + TV partition is truncated.
+        if not ((config["case"] == "arbitrary" and length == 1)
+                or (config["case"] == "tvlv128-tv" and length == 132)):
+            required.update({
+                "harness_sequence.assertion.2": "sequence: first K occurrence offsets and absent slots",
+                "harness_sequence.assertion.3": "sequence: first K occurrence lengths and absent slots",
+            })
+    if config["bound"] > 0 and length != 0:
+        required["check_input.assertion.1"] = "input bytes are preserved"
+    observed = {item.get("property"): item.get("description")
+                for record in data for item in record.get("result", [])}
+    return {identifier for identifier, text in required.items() if observed.get(identifier) != text}
 
-    Conditional success contracts may disappear in empty/truncated partitions;
-    the byte-preservation loop likewise has no properties for an empty domain.
-    """
-    properties = [item for record in data for item in record.get("result", [])]
-    required = {"one: exact status and consumption" if config["target"] == "osmo-one"
-                else "sequence: exact status and count including dropped records"}
-    if config["target"] == "osmo-one" and config["case"] == "tlv255" and config.get("exact_length") != 256:
-        required.update(("one: encoded tag", "one: payload length", "one: payload starts at exact wire offset"))
-    if config["case"] == "tvlv128-tv" and config.get("exact_length") != 132:
-        required.update(("sequence: first K occurrence offsets and absent slots",
-                         "sequence: first K occurrence lengths and absent slots"))
-    if config["bound"] > 0 and config.get("exact_length") != 0:
-        required.add("input bytes are preserved")
-    descriptions = {item.get("description") for item in properties
-                    if isinstance(item.get("description"), str)}
-    return required <= descriptions
+
+def complete_upstream_properties(data: list, config: dict) -> bool:
+    return not missing_upstream_contracts(data, config)
 
 
 def static_property_names(data: list) -> set | None:

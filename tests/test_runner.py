@@ -265,6 +265,20 @@ class AssumptionCompletenessTests(unittest.TestCase):
 
 
 class PartitionTests(unittest.TestCase):
+    one_status = {"harness_one.assertion.1": "one: exact status and consumption"}
+    one_fields = {"harness_one.assertion.2": "one: encoded tag",
+                  "harness_one.assertion.3": "one: payload length",
+                  "harness_one.assertion.4": "one: payload starts at exact wire offset"}
+    sequence_status = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records"}
+    sequence_fields = {"harness_sequence.assertion.2": "sequence: first K occurrence offsets and absent slots",
+                       "harness_sequence.assertion.3": "sequence: first K occurrence lengths and absent slots"}
+    preserved = {"check_input.assertion.1": "input bytes are preserved"}
+
+    @staticmethod
+    def proof(contracts):
+        return [{"result": [{"property": ident, "status": "SUCCESS", "description": text}
+                            for ident, text in contracts.items()]}, {"cProverStatus": "success"}]
+
     config = dict(target="osmo-sequence", profile="tlv8", bound=8, capacity=2, case="arbitrary")
     tlv255 = dict(target="osmo-one", profile="tlv8", bound=257, capacity=1, case="tlv255")
 
@@ -286,20 +300,20 @@ class PartitionTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 runner.validate_configuration(config | change)
 
-    def test_tlv255_proof_requires_success_fields_where_reachable(self):
-        unconditional = {"one: exact status and consumption", "input bytes are preserved"}
-        fields = {"one: encoded tag", "one: payload length", "one: payload starts at exact wire offset"}
-
-        def evidence(descriptions):
-            return [{"result": [{"description": name} for name in descriptions]}]
-
-        for config in (self.tlv255, self.tlv255 | {"exact_length": 257}):
-            self.assertTrue(runner.complete_upstream_properties(evidence(unconditional | fields), config))
-            for field in fields:
+    def test_one_requires_reachable_fields_with_the_correct_ids(self):
+        cases = [(self.tlv255, True), (self.tlv255 | {"exact_length": 256}, False),
+                 (self.tlv255 | {"exact_length": 257}, True)]
+        cases.extend((self.tlv255 | {"case": "arbitrary", "profile": profile, "bound": bound}, bound >= 2)
+                     for profile in ("tlv8", "ns-ipv4") for bound in (1, 2))
+        for config, reaches_success in cases:
+            contracts = self.one_status | self.preserved | self.one_fields
+            self.assertTrue(runner.complete_upstream_properties(self.proof(contracts), config))
+            for field in self.one_fields:
+                wrong_id = contracts.copy()
+                wrong_id["other.assertion.1"] = wrong_id.pop(field)
                 with self.subTest(config=config, field=field):
-                    self.assertFalse(runner.complete_upstream_properties(evidence(unconditional | (fields - {field})), config))
-        self.assertTrue(runner.complete_upstream_properties(evidence(unconditional),
-                                                            self.tlv255 | {"exact_length": 256}))
+                    self.assertEqual(runner.complete_upstream_properties(self.proof(wrong_id), config),
+                                     not reaches_success)
 
     def test_strategy_and_partition_arguments(self):
         for strategy, flags in {"default": [], "slice": ["--slice-formula"],
@@ -398,27 +412,27 @@ class PartitionTests(unittest.TestCase):
             with self.subTest(location=location):
                 self.assertNotEqual(runner.evaluate("assumptions", data, 0, expected_assumption_sites=FIXTURE_SITES)[0], "passed")
 
-    def test_upstream_proof_requires_contract_evidence(self):
-        config = self.config | {"exact_length": 0}
-        data = [{"result": [
-            {"property": "harness_sequence.assertion.1", "status": "SUCCESS",
-             "description": "sequence: exact status and count including dropped records"},
-            {"property": "on_dso_load_tlv.unwind.0", "status": "SUCCESS"}]}]
-        self.assertTrue(runner.complete_upstream_properties(data, config))
-        self.assertFalse(runner.complete_upstream_properties(data, self.config))
-        for index in (0,):
-            broken = copy.deepcopy(data)
-            broken[0]["result"].pop(index)
-            self.assertFalse(runner.complete_upstream_properties(broken, config))
+    def test_sequence_requires_fields_for_empty_and_complete_records(self):
+        for profile in ("tlv8", "ns-ipv4"):
+            for length in (None, 0, 1, 2):
+                config = self.config | {"profile": profile, "exact_length": length}
+                contracts = self.sequence_status | self.sequence_fields
+                if length != 0:
+                    contracts.update(self.preserved)
+                self.assertTrue(runner.complete_upstream_properties(self.proof(contracts), config))
+                for field in contracts:
+                    partial = {key: value for key, value in contracts.items() if key != field}
+                    with self.subTest(config=config, field=field):
+                        self.assertEqual(runner.complete_upstream_properties(self.proof(partial), config),
+                                         length == 1 and field in self.sequence_fields)
 
     def test_manifest_enumeration_shares_budget_and_records_measurements(self):
-        data = [{"result": [{"property": "h.assertion.1", "status": "SUCCESS",
-                             "description": "sequence: exact status and count including dropped records"}]},
-                {"cProverStatus": "success"}]
+        contracts = self.sequence_status | self.sequence_fields
+        data = self.proof(contracts)
         calls = []
         def measure(argv, stdout, stderr, timeout):
             calls.append((argv, timeout))
-            stdout.write_text(json.dumps([{"properties": [{"name": "h.assertion.1"}]}]
+            stdout.write_text(json.dumps([{"properties": [{"name": key} for key in contracts]}]
                                          if "--show-properties" in argv else data))
             return dict(timeout=False, exitcode=0, wall_seconds=0.2, user_seconds=0.1,
                         system_seconds=0.05, peak_rss_bytes=100)
@@ -434,7 +448,7 @@ class PartitionTests(unittest.TestCase):
             self.assertEqual([timeout for argv, timeout in calls], [1, 0.8])
             self.assertEqual(calls[1][0], calls[0][0] + ["--show-properties"])
             self.assertEqual(run["wall_seconds"], 0.4)
-            self.assertEqual(run["property_manifest"]["property_count"], 1)
+            self.assertEqual(run["property_manifest"]["property_count"], len(contracts))
             self.assertEqual(run["required_unwind_properties"], [])
             self.assertIn("--unwinding-assertions", calls[1][0])
 
@@ -510,23 +524,23 @@ class PartitionTests(unittest.TestCase):
     def test_sequence_proof_requires_every_dynamic_unwind_in_addition_to_static_census(self):
         config = dict(target="osmo-sequence", case="arbitrary", profile="ns-ipv4",
                       capacity=1, bound=8, strategy="slice")
-        static = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records",
-                  "check_input.assertion.1": "input bytes are preserved"}
+        static = self.sequence_status | self.sequence_fields | self.preserved
         unwinds = {"make_input.unwind.0", "make_input.unwind.1", "check_input.unwind.0",
                    "reference_sequence.unwind.0", "tlv_parse2.unwind.4"}
 
         def measure(argv, stdout, stderr, timeout):
             if "--show-properties" in argv:
-                data = [{"properties": [{"name": name} for name in static]}]
+                data = [{"properties": [{"name": name} for name in static.keys() - missing]}]
             else:
-                properties = static | {name: "unwinding assertion" for name in unwinds - missing}
+                properties = {key: value for key, value in static.items() if key not in missing}
+                properties.update({name: "unwinding assertion" for name in unwinds - missing})
                 data = [{"result": [{"property": name, "description": desc, "status": "SUCCESS"}
                                     for name, desc in properties.items()]}, {"cProverStatus": "success"}]
             stdout.write_text(json.dumps(data))
             return dict(timeout=False, exitcode=0, wall_seconds=0.1, user_seconds=0.1,
                         system_seconds=0, peak_rss_bytes=100)
 
-        for missing in [set(), *({name} for name in sorted(unwinds)), unwinds]:
+        for missing in [set(), *({name} for name in sorted(unwinds | self.sequence_fields.keys())), unwinds]:
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory, \
                     patch.object(runner, "ROOT", Path(directory)), \
                     patch.object(runner, "source_inputs", return_value=[]), \
