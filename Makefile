@@ -59,8 +59,8 @@ $(BASELINE_BUILD):
 $(BASELINE_BUILD)/test_tlv: $(SOURCES) $(HEADERS) | $(BASELINE_BUILD)
 	$(CC) $(CFLAGS) $(SOURCES) -o $@
 
-$(BASELINE_BUILD)/test_tlv_sanitized: $(SOURCES) $(HEADERS) | $(BASELINE_BUILD)
-	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer $(SOURCES) -o $@
+$(BASELINE_BUILD)/test_tlv_sanitized: $(SOURCES) $(HEADERS) Makefile | $(BASELINE_BUILD)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer $(SOURCES) -o $@
 
 test: $(BASELINE_BUILD)/test_tlv $(BASELINE_BUILD)/test_tlv_sanitized
 	./$(BASELINE_BUILD)/test_tlv
@@ -89,12 +89,12 @@ image: Dockerfile .dockerignore config/upstream.lock.json
 upstream:
 	$(PYTHON) scripts/build_upstream.py all
 
-build/test_upstream: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/test_upstream.c | build upstream
+build/test_upstream: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/test_upstream.c tests/tlv_wire_fixtures.h | build upstream
 	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_NORMAL)/include" -I"$(OSMO_NORMAL)" \
 		$(STUDY_SOURCES) tests/test_upstream.c -Wl,--gc-sections \
 		$(NORMAL_FLAGS) -Wl,-rpath,"$(OSMO_PREFIX)/lib" -o $@
 
-build/test_upstream_sanitized: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/test_upstream.c | build upstream
+build/test_upstream_sanitized: $(STUDY_SOURCES) $(STUDY_HEADERS) tests/test_upstream.c tests/tlv_wire_fixtures.h | build upstream
 	$(CC) $(STUDY_CFLAGS) -I"$(OSMO_SANITIZE)/include" -I"$(OSMO_SANITIZE)" \
 		-fsanitize=address,undefined -fno-sanitize-recover=all \
 		$(STUDY_SOURCES) tests/test_upstream.c -Wl,--gc-sections \

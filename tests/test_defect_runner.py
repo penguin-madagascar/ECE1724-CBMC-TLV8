@@ -24,7 +24,6 @@ class DefectRunnerTests(unittest.TestCase):
 
     def test_native_results_require_the_expected_number_of_checks(self):
         reports = [
-            ("guard_page", "PASS guard-page parser reads: {} calls", (102,), (0, 101)),
             ("upstream_native", "PASS: {} upstream/reference fixtures and sequence prefixes",
              (871, 872), (0, 870)),
             ("tvlv_equivalence_native", "PASS: {} single-record pairs and 2688 pairs with a TV suffix",
@@ -36,6 +35,22 @@ class DefectRunnerTests(unittest.TestCase):
             for count in (*passing, *failing):
                 with self.subTest(suite=suite, report=template.format(count)):
                     self.assertEqual(runner.validate_output(suite, template.format(count)), count in passing)
+
+    def test_guard_requires_each_encoding_and_api_at_the_page_boundary(self):
+        prefixes = [f"CASE guard profile={profile} size={size} PASS"
+                    for profile in (0, 1) for size in range(17)]
+        records = [f"CASE guard {encoding} {api} PASS"
+                   for encoding in ("tlv8", "tvlv-short", "tvlv-long")
+                   for api in ("one", "k1", "k2")]
+        summary = "PASS guard-page parser reads: 111 calls"
+        lines = [*prefixes, *records, summary]
+        self.assertTrue(runner.validate_output("guard_page", "\n".join(lines)))
+        for report in ([summary], [*prefixes, summary],
+                       [*prefixes[1:], *records, summary],
+                       [*prefixes, *records[:-1], records[0], summary],
+                       [*prefixes, *records, "PASS guard-page parser reads: 102 calls"]):
+            with self.subTest(report=report):
+                self.assertFalse(runner.validate_output("guard_page", "\n".join(report)))
 
 
 if __name__ == "__main__":

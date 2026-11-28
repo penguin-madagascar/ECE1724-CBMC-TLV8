@@ -73,12 +73,17 @@ def mismatch_kind(stdout: str) -> str | None:
     return kind if lines[0].startswith(prefix) and kind in MISMATCH_KINDS else None
 
 
-def native_verdict(exitcode: int, output: str) -> str:
-    if "AddressSanitizer:" in output or "UndefinedBehaviorSanitizer:" in output or "runtime error:" in output:
+def native_verdict(exitcode: int, stdout: str, stderr: str = "") -> str:
+    diagnostics = stdout + "\n" + stderr
+    if any(marker in diagnostics for marker in ("AddressSanitizer:", "UndefinedBehaviorSanitizer:", "runtime error:")):
         return "sanitizer"
-    if exitcode == 2:
-        return "mismatch" if mismatch_kind(output) else "error"
-    return "passed" if exitcode == 0 else "error"
+    if any(line == "MATCH" or line.startswith("CONTRACT MISMATCH") for line in stderr.splitlines()):
+        return "error"
+    if exitcode == 0 and stdout.splitlines() == ["MATCH"]:
+        return "passed"
+    if exitcode == 2 and "MATCH" not in stdout.splitlines() and mismatch_kind(stdout):
+        return "mismatch"
+    return "error"
 
 
 def replay_case(case: dict, binary: Path, *, timeout: float = 120) -> dict:
@@ -99,13 +104,10 @@ def replay_case(case: dict, binary: Path, *, timeout: float = 120) -> dict:
             run = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             return {"argv": argv, "verdict": "unresolved", "timeout": True}
-    kind = mismatch_kind(run.stdout)
-    verdict = native_verdict(run.returncode, run.stdout + run.stderr)
-    if verdict == "mismatch" and kind is None:
-        verdict = "error"
+    verdict = native_verdict(run.returncode, run.stdout, run.stderr)
     return {"argv": argv, "exitcode": run.returncode, "stdout": run.stdout,
             "stderr": run.stderr, "verdict": verdict,
-            "mismatch_kind": kind if verdict == "mismatch" else None}
+            "mismatch_kind": mismatch_kind(run.stdout) if verdict == "mismatch" else None}
 
 
 def main() -> int:

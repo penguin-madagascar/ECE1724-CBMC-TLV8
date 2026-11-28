@@ -49,7 +49,7 @@ class ReplayTests(unittest.TestCase):
             self.extract(steps)
 
     def test_native_verdict_distinguishes_tool_errors(self):
-        self.assertEqual(replay.native_verdict(0, ""), "passed")
+        self.assertEqual(replay.native_verdict(0, "MATCH\n"), "passed")
         self.assertEqual(replay.native_verdict(2, "CONTRACT MISMATCH: status-consumption\n"), "mismatch")
         self.assertEqual(replay.native_verdict(1, "AddressSanitizer: heap-buffer-overflow"), "sanitizer")
         self.assertEqual(replay.native_verdict(1, "bad input"), "error")
@@ -72,6 +72,16 @@ class TraceSizeTests(unittest.TestCase):
 
 
 class NativeProtocolTests(unittest.TestCase):
+    def test_success_requires_one_unambiguous_stdout_match(self):
+        for stdout, stderr in (("", ""), ("MATCH\nMATCH\n", ""), ("", "MATCH\n"),
+                               ("CONTRACT MISMATCH: tag\n", ""),
+                               ("MATCH\nCONTRACT MISMATCH: tag\n", ""),
+                               ("MATCH\n", "CONTRACT MISMATCH: length\n")):
+            with self.subTest(stdout=stdout, stderr=stderr):
+                self.assertEqual(replay.native_verdict(0, stdout, stderr), "error")
+        self.assertEqual(replay.native_verdict(2, "MATCH\nCONTRACT MISMATCH: tag\n"), "error")
+        self.assertEqual(replay.native_verdict(0, "MATCH\n", "runtime error: test"), "sanitizer")
+
     def test_each_known_mismatch_has_an_exact_category(self):
         for kind in ("status-consumption", "tag", "length", "value-offset", "status-count",
                      "retained-offset", "retained-length", "input-preservation"):

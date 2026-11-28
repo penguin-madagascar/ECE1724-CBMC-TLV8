@@ -30,8 +30,15 @@ The runner downloads the pinned archive on first use. For offline use, place
 with test adapters for its dependencies and the two parser profiles.
 
 Each run writes a JSON summary under `results/defect-detection/`. On supported
-POSIX and Windows hosts, the guard-page test makes 102 parser calls. To run the
-controls and guard-page test alone, use
+POSIX and Windows hosts, the guard-page test makes 111 parser calls. The original
+102 calls exercise prefixes of length 0–16 under both profiles. Nine more calls
+use complete TLV8, 127-byte short TvLV and 128-byte long TvLV records ending at
+the page boundary. For each record, the single-record API must report its exact
+wire size and tag. The sequence API must report one record at both capacities.
+All three calls check the payload length and position and preserve the input.
+The runner requires a passing result for every encoding and API.
+
+To run the controls and guard-page test alone, use
 `python3 scripts/run_defect_experiments.py --skip-existing`. The full run also
 executes the upstream/reference fixtures and the TvLV equivalence sweep.
 The container's `make check` also runs the controls and guard-page test.

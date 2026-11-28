@@ -64,7 +64,13 @@ def validate_output(suite: str, stdout: str) -> bool:
     if suite == "tvlv_equivalence_native":
         return lines[-1] == "PASS: 2688 single-record pairs and 2688 pairs with a TV suffix"
     if suite == "guard_page":
-        return lines[-1] == "PASS guard-page parser reads: 102 calls"
+        expected = [f"CASE guard profile={profile} size={size} PASS"
+                    for profile in (0, 1) for size in range(17)]
+        expected += [f"CASE guard {encoding} {api} PASS"
+                     for encoding in ("tlv8", "tvlv-short", "tvlv-long")
+                     for api in ("one", "k1", "k2")]
+        return (lines[-1] == "PASS guard-page parser reads: 111 calls"
+                and Counter(lines[:-1]) == Counter(expected))
     raise ValueError(f"unknown native suite: {suite}")
 
 
@@ -147,6 +153,7 @@ def main() -> int:
             ["-DTVLV_NATIVE", "-UNDEBUG"], {"tvlv_equivalence_native": []})
     suites = {}
     inputs = {parser_c, LOCK_PATH, SHIM / "native_config.c", *SHIM.rglob("*.h"),
+              ROOT / "tests/tlv_wire_fixtures.h",
               ROOT / "include/reference.h", ROOT / "include/study.h",
               ROOT / "scripts/build_upstream.py", Path(__file__).resolve()}
     with tempfile.TemporaryDirectory(prefix="defect-", dir=ROOT / "build") as tmp:

@@ -1,4 +1,5 @@
 #include "study.h"
+#include "tlv_wire_fixtures.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -162,11 +163,12 @@ int main(void)
     uint8_t empty[1] = {0};
     uint8_t short_header[] = {42};
     uint8_t zero[] = {255, 0};
-    uint8_t opaque[] = {42, 3, 0, 255, 7};
     uint8_t suffix[] = {1, 1, 99, 2, 0};
     uint8_t maximum[257] = {128, 255};
-    uint8_t short127[129] = {0, 255};
-    uint8_t long128[133] = {6, 0, 128};
+    uint8_t long128[sizeof tvlv_long128 + 2];
+    memcpy(long128, tvlv_long128, sizeof tvlv_long128);
+    long128[131] = 10;
+    long128[132] = 85;
     uint8_t long_zero[] = {0, 0, 0};
     uint8_t long_small[] = {1, 0, 1, 77};
     uint8_t fixed2[] = {7, 21, 22};
@@ -181,13 +183,13 @@ int main(void)
     fixture("NS non-NULL empty", STUDY_NS_IPV4, empty, 0, -1, 0, 0);
     fixture("TLV short header", STUDY_TLV8, short_header, 1, -1, 0, 0);
     fixture("TLV zero", STUDY_TLV8, zero, 2, 2, 0, 2);
-    fixture("TLV opaque", STUDY_TLV8, opaque, 5, 5, 3, 2);
-    fixture("TLV missing payload", STUDY_TLV8, opaque, 4, -2, 0, 0);
+    fixture("TLV opaque", STUDY_TLV8, tlv8_opaque, 5, 5, 3, 2);
+    fixture("TLV missing payload", STUDY_TLV8, tlv8_opaque, 4, -2, 0, 0);
     fixture("TLV suffix", STUDY_TLV8, suffix, 5, 3, 1, 2);
     fixture("TLV255 complete", STUDY_TLV8, maximum, 257, 257, 255, 2);
     fixture("TLV255 truncated", STUDY_TLV8, maximum, 256, -2, 0, 0);
-    fixture("TvLV127 complete", STUDY_NS_IPV4, short127, 129, 129, 127, 2);
-    fixture("TvLV127 truncated", STUDY_NS_IPV4, short127, 128, -2, 0, 0);
+    fixture("TvLV127 complete", STUDY_NS_IPV4, tvlv_short127, 129, 129, 127, 2);
+    fixture("TvLV127 truncated", STUDY_NS_IPV4, tvlv_short127, 128, -2, 0, 0);
     fixture("TvLV128 complete", STUDY_NS_IPV4, long128, 131, 131, 128, 3);
     fixture("TvLV128 truncated", STUDY_NS_IPV4, long128, 130, -2, 0, 0);
     fixture("TvLV long header", STUDY_NS_IPV4, long128, 2, -1, 0, 0);
@@ -224,8 +226,6 @@ int main(void)
 #ifndef REFERENCE_ONLY
         check(study_matches_sequence(STUDY_TLV8, duplicates, sizeof duplicates,
                                      capacity), "native duplicate table");
-        long128[131] = 10;
-        long128[132] = 85;
         check(study_matches_sequence(STUDY_NS_IPV4, long128, 133, capacity),
               "long TvLV followed by TV");
         uint8_t *truncated = malloc(132);
@@ -271,8 +271,6 @@ int main(void)
         ns_records, sizeof ns_records, ns_layout,
         sizeof ns_layout / sizeof ns_layout[0]);
     const struct sequence_record long_layout[] = {{6, 3, 128}, {10, 1, 1}};
-    long128[131] = 10;
-    long128[132] = 85;
     sequence_prefixes("long TvLV and truncated TV prefixes", STUDY_NS_IPV4,
         long128, sizeof long128, long_layout,
         sizeof long_layout / sizeof long_layout[0]);
