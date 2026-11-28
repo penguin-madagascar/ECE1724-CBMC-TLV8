@@ -128,5 +128,8 @@ python3 scripts/audit_ns14.py check /path/to/unpacked/run --sha256 <trusted-inde
 ```
 
 Replace both placeholders with the delivered path and digest. This offline
-check requires Python 3.10+ only. Omitting `--sha256` checks bundle consistency
+check requires Python 3.10+ and a Git clone containing the collector commit.
+The checker verifies the recorded tools and inputs against that commit and the
+pinned upstream source and generated headers. Keep tracked files clean when
+recording a new measurement. Omitting `--sha256` checks bundle consistency
 without authenticating its index against an independently supplied digest.

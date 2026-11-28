@@ -1,0 +1,97 @@
+"""A portable evidence index binds every build input and collector tool to its source."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import ns14_provenance as provenance
+
+
+class ProvenanceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q")
+        lock = {"libosmocore": {"sha256": provenance.ARCHIVE_SHA256, "commit": provenance.UPSTREAM_REVISION}}
+        for name in provenance.PROJECT_INPUTS:
+            self.put(name, json.dumps(lock) if name.endswith("lock.json") else name)
+        for name in provenance.ORIGINAL_TOOLS:
+            self.put("scripts/" + name, name)
+        self.commit("initial collector")
+        self.revision = self.git("rev-parse", "HEAD").strip()
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+
+        inputs = {name: digest((self.root / name).read_bytes()) for name in provenance.PROJECT_INPUTS}
+
+        # Small independent build inventory fixture. Exercise the actual group hash
+        # format, including names, memberships and contents, without an upstream build.
+        groups = {}
+        for prefix in provenance.EXTERNAL_INVENTORIES:
+            raw = {prefix + "a.h": digest(b"alpha"), prefix + "b.h": digest(b"beta")}
+            groups[prefix] = (len(raw), provenance.inventory_digest(raw))
+            inputs.update(raw)
+        mock_groups = patch.dict(provenance.EXTERNAL_INVENTORIES, groups, clear=True)
+        mock_groups.start()
+        self.addCleanup(mock_groups.stop)
+        self.index = {"git_head": self.revision, "git_dirty": False, "upstream": provenance.UPSTREAM_REVISION,
+                      "source_hashes": inputs, "tool_sha256": {
+                          name: digest(name.encode()) for name in provenance.ORIGINAL_TOOLS}}
+        self.put("scripts/ns14_provenance.py", "checker")
+        self.put("scripts/build_upstream.py", "source preparation")
+        self.put("verification/upstream_harness.c", "different current harness")
+        self.commit("revised collector")
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args], text=True)
+
+    def put(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self, message):
+        self.git("add", ".")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", message)
+
+    def test_older_collector_is_verified_offline_against_its_own_tree(self):
+        result = provenance.verify_provenance(self.index, self.root)
+        self.assertEqual(result, self.index["source_hashes"]["verification/upstream_harness.c"])
+        self.assertFalse((self.root / "build").exists())
+
+    def test_tool_inventory_tracks_the_new_collector_and_source_preparation(self):
+        current = copy.deepcopy(self.index)
+        current["git_head"] = self.git("rev-parse", "HEAD").strip()
+        current["source_hashes"]["verification/upstream_harness.c"] = hashlib.sha256(b"different current harness").hexdigest()
+        with self.assertRaisesRegex(ValueError, "tool"):
+            provenance.verify_provenance(current, self.root)
+        for name in ("ns14_provenance.py", "build_upstream.py"):
+            current["tool_sha256"][name] = hashlib.sha256((self.root / "scripts" / name).read_bytes()).hexdigest()
+        provenance.verify_provenance(current, self.root)
+
+    def test_rejects_wrong_names_hashes_missing_members_and_dirty_collector(self):
+        for name in ("src/upstream_config.c", "build/upstream/source/a.h", "build/upstream/normal/b.h"):
+            for change in ("drop", "alter", "rename"):
+                bad = copy.deepcopy(self.index)
+                old = bad["source_hashes"].pop(name)
+                if change == "alter":
+                    bad["source_hashes"][name] = "1" * 64
+                elif change == "rename":
+                    bad["source_hashes"][name + "/../../wrong"] = old
+                with self.subTest(name=name, change=change), self.assertRaises(ValueError):
+                    provenance.verify_provenance(bad, self.root)
+        for fields in ({"git_dirty": True}, {"git_head": "HEAD"}, {"git_head": "a" * 40},
+                       {"tool_sha256": {}}, {"upstream": "b" * 40}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                provenance.verify_provenance(self.index | fields, self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

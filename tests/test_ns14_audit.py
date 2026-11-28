@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import audit_ns14 as audit
@@ -22,9 +23,6 @@ def make_bundle(folder):
     index = {"schema": 1, "cbmc": "6.11.0", "upstream": audit.SPEC["upstream_commit"],
              "source_hashes": {audit.HARNESS.as_posix(): audit.sha256(harness)}, "jobs": {}}
     lines = harness.read_text().splitlines()
-    cover = [{"goal": f"g{i}", "status": "satisfied", "sourceLocation": {
-        "function": "harness_sequence", "file": str(audit.HARNESS), "line": str(lines.index(label + ":") + 2)}}
-             for i, label in enumerate(sorted(audit.GOALS))]
     for config in audit.CONFIGS:
         n, kind = config["bound"], config["null_kind"]
         stem = f"osmo-sequence-ns-ipv4-{n}-1-arbitrary-strategy-slice-exact_length-{n}-query_slot-0"
@@ -40,6 +38,13 @@ def make_bundle(folder):
                 if n:
                     props.append({"property": "check_input.assertion.1", "status": "SUCCESS",
                                   "description": "input bytes are preserved"})
+                if n != 1:
+                    for i, field in enumerate(("offsets", "lengths"), start=2):
+                        props.append({"property": f"harness_sequence.assertion.{i}", "status": "SUCCESS",
+                                      "description": f"sequence: first K occurrence {field} and absent slots"})
+                if n == 14:
+                    props.extend({"property": f"synthetic.safety.{i}", "status": "SUCCESS"}
+                                 for i in range(686 - len(props)))
                 census = path.with_suffix(".properties.json")
                 write(census, [{"properties": [{"name": p["property"]} for p in props]}])
                 job.update(census_exitcode=0, census_timeout=False, census_sha256=audit.sha256(census))
@@ -47,7 +52,19 @@ def make_bundle(folder):
                              runner.recorded_unwind_properties(config))
                 write(path, [{"result": props}, {"cProverStatus": "success"}])
             elif mode == "cover":
-                write(path, [{"goals": cover, "totalGoals": len(cover), "goalsCovered": len(cover)}])
+                if n == 0:
+                    reached = {"cover_sequence_call", "cover_sequence_return", "cover_sequence_success",
+                               f"cover_sequence_empty_{kind}"}
+                else:
+                    reached = audit.GOALS - {"cover_sequence_empty_null", "cover_sequence_empty_nonnull"}
+                    if n == 1:
+                        reached = {"cover_sequence_" + goal for goal in
+                                   ("call", "return", "header", "value", "unknown", "first_error")}
+                cover = [{"goal": f"g{i}", "status": "satisfied" if label in reached else "failed",
+                          "sourceLocation": {"function": "harness_sequence", "file": str(audit.HARNESS),
+                                             "line": str(lines.index(label + ":") + 2)}}
+                         for i, label in enumerate(sorted(audit.GOALS))]
+                write(path, [{"goals": cover, "totalGoals": len(cover), "goalsCovered": len(reached)}])
             else:
                 goals = []
                 for file, function, line in runner.expected_assumption_sites(config, harness):
@@ -68,6 +85,11 @@ class AuditTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.index = make_bundle(self.folder)
+        # These reports exercise solver semantics. Git/source checks have their own fixtures.
+        provenance = patch.object(audit, "verify_provenance",
+                                  return_value=audit.sha256(self.folder / audit.HARNESS.name))
+        provenance.start()
+        self.addCleanup(provenance.stop)
 
     def test_complete_bundle_is_rechecked_from_raw_files(self):
         digest = audit.sha256(self.folder / "index.json")
@@ -86,6 +108,40 @@ class AuditTests(unittest.TestCase):
         self.index["jobs"]["cover/14-bytes"] = job
         audit.save(self.folder, self.index)
         with self.assertRaisesRegex(ValueError, "wrong configuration"):
+            audit.check(self.folder)
+
+    def test_rehashed_zero_length_coverage_cannot_be_swapped(self):
+        jobs = [self.index["jobs"][f"cover/0-{kind}"] for kind in ("null", "nonnull")]
+        paths = [self.folder / job["raw"] for job in jobs]
+        left, right = [p.read_bytes() for p in paths]
+        paths[0].write_bytes(right)
+        paths[1].write_bytes(left)
+        for job, path in zip(jobs, paths):
+            job["sha256"] = audit.sha256(path)
+        audit.save(self.folder, self.index)
+        with self.assertRaisesRegex(ValueError, "empty-input coverage"):
+            audit.check(self.folder)
+
+    def remove_property(self, n, ident):
+        job = self.index["jobs"][f"verify/{n}-bytes"]
+        path = self.folder / job["raw"]
+        census = path.with_suffix(".properties.json")
+        for raw, group, key, digest in ((path, "result", "property", "sha256"),
+                                        (census, "properties", "name", "census_sha256")):
+            doc = json.loads(raw.read_bytes())
+            doc[0][group] = [p for p in doc[0][group] if p[key] != ident]
+            write(raw, doc)
+            job[digest] = audit.sha256(raw)
+        audit.save(self.folder, self.index)
+
+    def test_rehashed_proof_and_census_both_omit_retained_length(self):
+        self.remove_property(2, "harness_sequence.assertion.3")
+        with self.assertRaisesRegex(ValueError, "missing contract harness_sequence.assertion.3"):
+            audit.check(self.folder)
+
+    def test_rehashed_length14_census_below_pinned_floor(self):
+        self.remove_property(14, "synthetic.safety.0")
+        with self.assertRaisesRegex(ValueError, "L=14 floor"):
             audit.check(self.folder)
 
     def test_missing_raw_and_changed_static_or_semantic_evidence(self):

@@ -11,6 +11,8 @@ import shutil
 import sys
 
 import run_cbmc as runner
+from build_upstream import prepare_source
+from ns14_provenance import RECORD_TOOLS, verify_provenance
 from run_week2 import cgroup
 from run_week3 import partition_configs
 
@@ -19,8 +21,7 @@ CONFIGS = partition_configs(SPEC["profile"], SPEC["capacity"], SPEC["maximum_len
 MODES = ("verify", "assumptions", "cover")
 GOALS = runner.cover_goal_names(SPEC["target"], SPEC["profile"], SPEC["capacity"], "arbitrary")
 HARNESS = Path("verification/upstream_harness.c")
-TOOLS = [runner.ROOT / "scripts" / name for name in
-         ("audit_ns14.py", "run_cbmc.py", "run_week2.py", "run_week3.py")]
+TOOLS = [runner.ROOT / "scripts" / name for name in RECORD_TOOLS]
 
 
 def require(condition, message):
@@ -57,19 +58,21 @@ def acquire(folder, timeout, workers):
     version = runner.output(["cbmc", "--version"])
     require(version.split()[0] == SPEC["cbmc_version"], f"Unexpected CBMC version: {version}")
     require(runner.upstream_commit() == SPEC["upstream_commit"], "Unexpected upstream lock")
+    prepare_source()
     inputs = runner.source_inputs(SPEC["target"])
     hashes = {str(p): sha256(p) for p in inputs}
     tools = {p.name: sha256(p) for p in TOOLS}
     index = {
         "schema": 1, "cbmc": version, "upstream": runner.upstream_commit(),
         "git_head": runner.output(["git", "rev-parse", "HEAD"]), "platform": platform.platform(),
-        "git_dirty": bool(runner.output(["git", "status", "--porcelain"])),
+        "git_dirty": bool(runner.output(["git", "status", "--porcelain", "--untracked-files=no"])),
         "compiler": runner.output([os.getenv("CC", "cc"), "--version"]),
         "image_id": os.getenv("CBMC_IMAGE_ID"), "memory_max": cgroup("memory.max"),
         "swap_max": cgroup("memory.swap.max"), "timeout_seconds": timeout, "workers": workers,
         "source_hashes": {p.relative_to(runner.ROOT).as_posix(): hashes[str(p)] for p in inputs},
         "tool_sha256": tools, "jobs": {},
     }
+    verify_provenance(index, runner.ROOT)
     shutil.copyfile(runner.ROOT / HARNESS, folder / HARNESS.name)
     save(folder, index)
     for mode in MODES:
@@ -106,6 +109,23 @@ def read_report(path, expected):
     return json.loads(data)
 
 
+def check_partition_contracts(name, config, properties):
+    length = config["exact_length"]
+    required = {"harness_sequence.assertion.1": "sequence: exact status and count including dropped records"}
+    if length:
+        required["check_input.assertion.1"] = "input bytes are preserved"
+    # An empty sequence succeeds with absent slots. A one-byte NS IPv4 input
+    # cannot form a record. Every larger length here admits a short TvLV.
+    if length != 1:
+        required.update({
+            "harness_sequence.assertion.2": "sequence: first K occurrence offsets and absent slots",
+            "harness_sequence.assertion.3": "sequence: first K occurrence lengths and absent slots",
+        })
+    descriptions = {p["property"]: p.get("description") for p in properties}
+    for identifier, text in required.items():
+        require(descriptions.get(identifier) == text, f"{name}: missing contract {identifier}")
+
+
 def check(folder, expected_index=None):
     index_path = folder / "index.json"
     index = (read_report(index_path, expected_index) if expected_index else
@@ -113,8 +133,7 @@ def check(folder, expected_index=None):
     require(index["schema"] == 1 and index["upstream"] == SPEC["upstream_commit"]
             and index["cbmc"].split()[0] == SPEC["cbmc_version"], "Unexpected evidence version")
     harness = folder / HARNESS.name
-    require(sha256(harness) == index["source_hashes"][HARNESS.as_posix()] == sha256(runner.ROOT / HARNESS),
-            "Harness SHA-256 mismatch; use the recorded study checkout")
+    require(sha256(harness) == verify_provenance(index, runner.ROOT), "Harness SHA-256 mismatch")
     expected_jobs = {job_name(mode, c) for c in CONFIGS for mode in MODES}
     require(set(index["jobs"]) == expected_jobs, "Missing or extra partition/mode")
     files = set()
@@ -139,20 +158,37 @@ def check(folder, expected_index=None):
                         f"{name}: incomplete static census")
                 census = path.with_suffix(".properties.json")
                 static = runner.static_property_names(read_report(census, job["census_sha256"]))
+                require(static, f"{name}: missing or malformed static property census")
                 files.add(census)
                 loops = runner.recorded_unwind_properties(config)
                 verdict, counts = runner.evaluate(mode, data, 0, expected_properties=static,
                                                   expected_unwinds=loops)
                 require(verdict == "passed" and runner.complete_upstream_properties(data, config),
                         f"{name}: incomplete or unsuccessful proof")
-                reported = {p["property"] for rec in data for p in rec.get("result", [])}
+                properties = [p for rec in data for p in rec.get("result", [])]
+                check_partition_contracts(name, config, properties)
+                reported = {p["property"] for p in properties}
                 require(loops is not None and reported == static | loops, f"{name}: wrong proof inventory")
+                # The documented L=14 run with this pinned model measured 686
+                # static properties and two additional dynamic unwind checks.
+                if config["exact_length"] == 14:
+                    require(len(static - loops) >= 686, f"{name}: static census below the recorded L=14 floor")
                 proofs += counts["SUCCESS"]
             elif mode == "cover":
                 labels = runner.cover_labels_at_source(data, harness, "harness_sequence")
                 require(runner.complete_cover_goals(data, labels, GOALS, 0), f"{name}: incomplete coverage census")
-                coverage.update(labels[g["goal"]] for rec in data for g in rec.get("goals", [])
-                                if g["status"] == "satisfied")
+                reached = {labels[g["goal"]] for rec in data for g in rec.get("goals", [])
+                           if g["status"] == "satisfied"}
+                empty_goals = {"cover_sequence_empty_null", "cover_sequence_empty_nonnull"}
+                expected_empty = {f"cover_sequence_empty_{config['null_kind']}"} if config["exact_length"] == 0 else set()
+                require(reached & empty_goals == expected_empty, f"{name}: wrong empty-input coverage")
+                if config["exact_length"] == 0:
+                    require(reached == expected_empty | {"cover_sequence_call", "cover_sequence_return",
+                                                         "cover_sequence_success"},
+                            f"{name}: impossible coverage for an empty sequence")
+                if config["exact_length"] == 14:
+                    require(reached == GOALS - empty_goals, f"{name}: incomplete L=14 coverage")
+                coverage.update(reached)
             else:
                 sites = runner.expected_assumption_sites(config, harness)
                 verdict, counts = runner.evaluate(mode, data, 0, expected_assumption_sites=sites)
