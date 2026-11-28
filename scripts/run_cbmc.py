@@ -246,7 +246,7 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
     if target == "baseline":
         argv = [cbmc, str(ROOT / "src/tlv.c"), str(ROOT / "verification/harness.c"),
                 "-I", str(ROOT / "include"), "--function", "harness", "--c11",
-                "--arch", "arm64", "--os", "macos", "--unwind", "17"]
+                "--arch", "arm64", "--os", "macos", "--unwind", str(max(17, bound + 1))]
     else:
         argv = [cbmc, str(source / "src/gsm/tlv_parser.c"), str(ROOT / "src/upstream_config.c"),
                 str(ROOT / "verification/reference.c"), str(ROOT / "verification/upstream_harness.c")]
@@ -398,7 +398,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
     run = {**config, "strategy": config.get("strategy", "default"), "mode": mode, "argv": argv,
            "domain": {"exact_length": config.get("exact_length"), "query_slot": config.get("query_slot"),
                       "null_kind": config.get("null_kind")},
-           "unwind": 17 if target == "baseline" else config["bound"] + 1,
+           "unwind": int(argv[argv.index("--unwind") + 1]),
            "unwindset": None if target == "baseline" else argv[argv.index("--unwindset") + 1],
            "model": {"arch": "arm64", "os": "macos" if target == "baseline" else "linux"},
            "source": str(source.resolve()) if target != "baseline" else "baseline",

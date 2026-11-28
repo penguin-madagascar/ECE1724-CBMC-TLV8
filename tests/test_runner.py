@@ -44,6 +44,12 @@ class VerdictTests(unittest.TestCase):
                     "--no-built-in-assertions" in runner.command(mode, 8, "cbmc"),
                     mode == "assumptions")
 
+    def test_baseline_unwind_keeps_recorded_bounds_and_covers_larger_inputs(self):
+        for bound, expected in ((8, 17), (16, 17), (17, 18), (32, 33)):
+            with self.subTest(bound=bound):
+                argv = runner.command("verify", bound, "cbmc")
+                self.assertEqual(int(argv[argv.index("--unwind") + 1]), expected)
+
     def test_valid_safety(self):
         self.assertEqual(self.verdict("verify", self.safety), "passed")
 
