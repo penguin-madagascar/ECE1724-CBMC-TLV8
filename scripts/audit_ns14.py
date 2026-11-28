@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Record or independently check the NS IPv4 K=1 proof through 14 bytes."""
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import sys
+
+import run_cbmc as runner
+from run_week2 import cgroup
+from run_week3 import partition_configs
+
+SPEC = json.loads((runner.ROOT / "config/ns14-audit.json").read_text())
+CONFIGS = partition_configs(SPEC["profile"], SPEC["capacity"], SPEC["maximum_length"], SPEC["strategy"])
+MODES = ("verify", "assumptions", "cover")
+GOALS = runner.cover_goal_names(SPEC["target"], SPEC["profile"], SPEC["capacity"], "arbitrary")
+HARNESS = Path("verification/upstream_harness.c")
+TOOLS = [runner.ROOT / "scripts" / name for name in
+         ("audit_ns14.py", "run_cbmc.py", "run_week2.py", "run_week3.py")]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def job_name(mode, config):
+    return f"{mode}/{config['bound']}-{config['null_kind'] or 'bytes'}"
+
+
+def normalize(argv):
+    # The audit host may use a different project path and path separator.
+    return [arg.replace(str(runner.ROOT), "${PROJECT}").replace(os.sep, "/") for arg in argv]
+
+
+def normalized_command(mode, config):
+    args = runner.command(mode, config["bound"], "cbmc", **{
+        name: value for name, value in config.items() if name != "bound"})
+    return normalize(args)
+
+
+def save(folder, index):
+    tmp = folder / "index.tmp"
+    tmp.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(folder / "index.json")
+
+
+def acquire(folder, timeout, workers):
+    version = runner.output(["cbmc", "--version"])
+    require(version.split()[0] == SPEC["cbmc_version"], f"Unexpected CBMC version: {version}")
+    require(runner.upstream_commit() == SPEC["upstream_commit"], "Unexpected upstream lock")
+    inputs = runner.source_inputs(SPEC["target"])
+    hashes = {str(p): sha256(p) for p in inputs}
+    tools = {p.name: sha256(p) for p in TOOLS}
+    index = {
+        "schema": 1, "cbmc": version, "upstream": runner.upstream_commit(),
+        "git_head": runner.output(["git", "rev-parse", "HEAD"]), "platform": platform.platform(),
+        "git_dirty": bool(runner.output(["git", "status", "--porcelain"])),
+        "compiler": runner.output([os.getenv("CC", "cc"), "--version"]),
+        "image_id": os.getenv("CBMC_IMAGE_ID"), "memory_max": cgroup("memory.max"),
+        "swap_max": cgroup("memory.swap.max"), "timeout_seconds": timeout, "workers": workers,
+        "source_hashes": {p.relative_to(runner.ROOT).as_posix(): hashes[str(p)] for p in inputs},
+        "tool_sha256": tools, "jobs": {},
+    }
+    shutil.copyfile(runner.ROOT / HARNESS, folder / HARNESS.name)
+    save(folder, index)
+    for mode in MODES:
+        (folder / mode).mkdir()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(runner.run_configuration, mode, config, cbmc="cbmc", timeout=timeout,
+                               destination=folder / mode): (mode, config)
+                   for config in reversed(CONFIGS) for mode in MODES}
+        for future in as_completed(futures):
+            mode, config = futures[future]
+            name = job_name(mode, config)
+            run = future.result()
+            print(f"{name}: {run['verdict']} ({run['wall_seconds']:.2f}s)", flush=True)
+            require(run["sha256"] == hashes, "Source changed during the study")
+            argv = normalize(run["argv"])
+            require(argv == normalized_command(mode, config), f"{name}: unexpected command")
+            log = runner.ROOT / run["log"]
+            job = {"argv": argv, "wall_seconds": run["wall_seconds"], "exitcode": run["exitcode"],
+                   "timeout": run["timeout"], "raw": log.relative_to(folder).as_posix(),
+                   "sha256": sha256(log)}
+            if mode == "verify" and "property_manifest" in run:
+                census = run["property_manifest"]
+                job.update(census_exitcode=census["exitcode"], census_timeout=census["timeout"],
+                           census_sha256=census.get("sha256"))
+            index["jobs"][name] = job
+            save(folder, index)
+    require(all(sha256(p) == hashes[str(p)] for p in inputs), "Source changed during the study")
+    require(all(sha256(p) == tools[p.name] for p in TOOLS), "Runner changed during the study")
+
+
+def read_report(path, expected):
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == expected, f"{path}: SHA-256 mismatch")
+    return json.loads(data)
+
+
+def check(folder, expected_index=None):
+    index_path = folder / "index.json"
+    index = (read_report(index_path, expected_index) if expected_index else
+             json.loads(index_path.read_bytes()))
+    require(index["schema"] == 1 and index["upstream"] == SPEC["upstream_commit"]
+            and index["cbmc"].split()[0] == SPEC["cbmc_version"], "Unexpected evidence version")
+    harness = folder / HARNESS.name
+    require(sha256(harness) == index["source_hashes"][HARNESS.as_posix()] == sha256(runner.ROOT / HARNESS),
+            "Harness SHA-256 mismatch; use the recorded study checkout")
+    expected_jobs = {job_name(mode, c) for c in CONFIGS for mode in MODES}
+    require(set(index["jobs"]) == expected_jobs, "Missing or extra partition/mode")
+    files = set()
+    coverage = set()
+    proofs = assumptions = 0
+    for config in CONFIGS:
+        for mode in MODES:
+            name = job_name(mode, config)
+            job = index["jobs"][name]
+            require(job["argv"] == normalized_command(mode, config), f"{name}: wrong configuration")
+            require(job["exitcode"] == 0 and job["timeout"] is False, f"{name}: incomplete execution")
+            stem = (f"osmo-sequence-ns-ipv4-{config['bound']}-1-arbitrary-strategy-slice"
+                    f"-exact_length-{config['bound']}-query_slot-0")
+            if config["null_kind"]:
+                stem += "-null_kind-" + config["null_kind"]
+            path = folder / mode / (stem + ".json")
+            require(job["raw"] == path.relative_to(folder).as_posix(), f"{name}: wrong raw report")
+            data = read_report(path, job["sha256"])
+            files.add(path)
+            if mode == "verify":
+                require(job["census_exitcode"] == 0 and job["census_timeout"] is False,
+                        f"{name}: incomplete static census")
+                census = path.with_suffix(".properties.json")
+                static = runner.static_property_names(read_report(census, job["census_sha256"]))
+                files.add(census)
+                loops = runner.recorded_unwind_properties(config)
+                verdict, counts = runner.evaluate(mode, data, 0, expected_properties=static,
+                                                  expected_unwinds=loops)
+                require(verdict == "passed" and runner.complete_upstream_properties(data, config),
+                        f"{name}: incomplete or unsuccessful proof")
+                reported = {p["property"] for rec in data for p in rec.get("result", [])}
+                require(loops is not None and reported == static | loops, f"{name}: wrong proof inventory")
+                proofs += counts["SUCCESS"]
+            elif mode == "cover":
+                labels = runner.cover_labels_at_source(data, harness, "harness_sequence")
+                require(runner.complete_cover_goals(data, labels, GOALS, 0), f"{name}: incomplete coverage census")
+                coverage.update(labels[g["goal"]] for rec in data for g in rec.get("goals", [])
+                                if g["status"] == "satisfied")
+            else:
+                sites = runner.expected_assumption_sites(config, harness)
+                verdict, counts = runner.evaluate(mode, data, 0, expected_assumption_sites=sites)
+                require(verdict == "passed", f"{name}: incomplete assumption census")
+                assumptions += counts.get("satisfied", 0)
+    require(len(files) == SPEC["raw_reports"] and len(CONFIGS) == SPEC["partitions"]
+            and coverage == GOALS, "Incomplete evidence for the full prefix")
+    return {"partitions": len(CONFIGS), "raw_reports": len(files), "properties": proofs,
+            "covered_goals": len(coverage), "assumption_goals": assumptions,
+            "index_sha256": sha256(index_path)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    record = commands.add_parser("record", help="run all 48 jobs in a configured Linux ARM64 container")
+    record.add_argument("--timeout", type=int, default=1800, help="seconds per job, including its census")
+    record.add_argument("--jobs", type=int, default=1, help="number of concurrent CBMC jobs")
+    audit = commands.add_parser("check", help="verify a previously recorded directory offline")
+    audit.add_argument("folder", type=Path)
+    audit.add_argument("--sha256", help="trusted SHA-256 of the supplied index.json")
+    args = parser.parse_args()
+    if args.command == "record":
+        if min(args.timeout, args.jobs) < 1:
+            parser.error("--timeout and --jobs must be positive")
+        folder = runner.unique_destination("ns14-audit")
+        print(folder, flush=True)
+        acquire(folder, args.timeout, args.jobs)
+        result = check(folder)
+    else:
+        result = check(args.folder, args.sha256)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError) as err:
+        sys.exit(f"NS14 audit failed: {err}")

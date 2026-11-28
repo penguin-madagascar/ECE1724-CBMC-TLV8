@@ -87,3 +87,46 @@ is `4ba375a4697e5990fbfdad10a5a6790becac991114788616509b8065d80a365a`. The
 `audit.py` in the same directory rechecks those files when run from the project
 root with the path to the clean Week 3 checkout as its argument. Both result
 directories are Git-ignored.
+
+## Auditing an independent measurement
+
+The original November 25 index is identified by its SHA-256 above. This checkout
+does not include that index or the 64 original JSON files. A SHA-256 value
+identifies a recovered file but cannot reconstruct its contents. The tracked
+[domain and historical index checksum](../config/ns14-audit.json) and
+[audit program](../scripts/audit_ns14.py) describe and check an independent
+measurement of the same 16 partitions. A fresh run receives its own index digest.
+
+With the configured Linux ARM64 image, from the mounted project root:
+
+```sh
+make upstream
+python3 scripts/audit_ns14.py record --timeout 1800
+```
+
+The default is one solver process. Set `--jobs 3` to run up to three jobs in
+separate processes; the index records the worker count, actual cgroup memory
+and swap limits, compiler and CBMC versions, command arguments, source and tool
+hashes, and the Git revision. Set `CBMC_IMAGE_ID` in the container to the image
+ID from Docker. Wall times depend on the chosen resources and concurrency.
+
+The recorder prints its directory under `results/ns14-audit/` and writes
+`index.json` as jobs finish. Completion requires 48 jobs and 64 raw reports:
+proof, static census, coverage and assumptions for every partition. The check
+maps coverage IDs to the pinned harness, compares proof IDs to the static and
+dynamic inventories, and checks assumption sites separately for each partition.
+Any missing job, timeout, digest mismatch or incomplete evidence prevents a
+passing result. The final line group includes the SHA-256 of the completed index.
+
+To share a completed run, archive the **entire run directory**, including
+`index.json`, `upstream_harness.c` and the three mode directories. Provide the
+printed index SHA-256 alongside the archive through a trusted channel. After
+unpacking, from a checkout of the recorded revision, run:
+
+```sh
+python3 scripts/audit_ns14.py check /path/to/unpacked/run --sha256 <trusted-index-sha256>
+```
+
+Replace both placeholders with the delivered path and digest. This offline
+check requires Python 3.10+ only. Omitting `--sha256` checks bundle consistency
+without authenticating its index against an independently supplied digest.

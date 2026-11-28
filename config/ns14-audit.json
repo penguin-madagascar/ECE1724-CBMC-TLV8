@@ -1,0 +1,15 @@
+{
+  "target": "osmo-sequence",
+  "profile": "ns-ipv4",
+  "capacity": 1,
+  "strategy": "slice",
+  "maximum_length": 14,
+  "partitions": 16,
+  "raw_reports": 64,
+  "cbmc_version": "6.11.0",
+  "upstream_commit": "73fed749b1e0ccb8f55226adab0f023561e51ed3",
+  "historical_index": {
+    "path": "results/ns14-followup/20261125T234151Z-ae43baff/prefix-audit.json",
+    "sha256": "4ba375a4697e5990fbfdad10a5a6790becac991114788616509b8065d80a365a"
+  }
+}
