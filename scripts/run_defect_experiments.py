@@ -20,6 +20,7 @@ import tempfile
 import time
 
 from build_upstream import LOCK_PATH, ROOT, prepare_source
+from replay_counterexample import has_sanitizer_error
 
 SHIM = ROOT / "tests/native_shim"
 CONTROL_CASES = (
@@ -112,7 +113,8 @@ def run_suite(executable: Path, compile_argv: list[str], modes: dict[str, list[s
         return result
     for suite, args in modes.items():
         run = run_command([str(executable), *args], timeout)
-        run["ok"] = run["returncode"] == 0 and validate_output(suite, run["stdout"])
+        run["ok"] = (run["returncode"] == 0 and not has_sanitizer_error(run["stdout"], run["stderr"])
+                     and validate_output(suite, run["stdout"]))
         result["runs"][suite] = run
         print(f"{suite}: {'PASS' if run['ok'] else 'FAIL'}")
         if not run["ok"]:
@@ -155,7 +157,8 @@ def main() -> int:
     inputs = {parser_c, LOCK_PATH, SHIM / "native_config.c", *SHIM.rglob("*.h"),
               ROOT / "tests/tlv_wire_fixtures.h",
               ROOT / "include/reference.h", ROOT / "include/study.h",
-              ROOT / "scripts/build_upstream.py", Path(__file__).resolve()}
+              ROOT / "scripts/build_upstream.py", ROOT / "scripts/replay_counterexample.py",
+              Path(__file__).resolve()}
     with tempfile.TemporaryDirectory(prefix="defect-", dir=ROOT / "build") as tmp:
         for name, (sources, extra, modes) in jobs.items():
             inputs.update(sources)

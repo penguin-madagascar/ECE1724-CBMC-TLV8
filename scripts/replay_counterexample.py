@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Extract explicit CBMC input markers and replay them against the native driver."""
+from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -73,9 +76,15 @@ def mismatch_kind(stdout: str) -> str | None:
     return kind if lines[0].startswith(prefix) and kind in MISMATCH_KINDS else None
 
 
+def has_sanitizer_error(stdout: str, stderr: str) -> bool:
+    # Verbose ASan also prints informational lines under its own name.
+    pattern = (r"runtime error:|(?:ERROR|SUMMARY): (?:AddressSanitizer|UndefinedBehaviorSanitizer):"
+               r"|(?:AddressSanitizer|UndefinedBehaviorSanitizer):[ \t]*(?:[A-Z]{2,}|[a-z]+(?:-[a-z]+)+)\b")
+    return re.search(pattern, stdout) is not None or re.search(pattern, stderr) is not None
+
+
 def native_verdict(exitcode: int, stdout: str, stderr: str = "") -> str:
-    diagnostics = stdout + "\n" + stderr
-    if any(marker in diagnostics for marker in ("AddressSanitizer:", "UndefinedBehaviorSanitizer:", "runtime error:")):
+    if has_sanitizer_error(stdout, stderr):
         return "sanitizer"
     if any(line == "MATCH" or line.startswith("CONTRACT MISMATCH") for line in stderr.splitlines()):
         return "error"

@@ -1,13 +1,31 @@
 """A native run must report the expected cases and fixture counts."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import run_defect_experiments as runner
 
 
 class DefectRunnerTests(unittest.TestCase):
+    def test_recovering_sanitizer_overrides_pass_marker(self):
+        marker = "PASS: 871 upstream/reference fixtures and sequence prefixes\n"
+        diagnostic = "test.c:4: runtime error: signed integer overflow\n"
+        for stdout, stderr, passed in (
+            (marker, diagnostic, False), (diagnostic + marker, "", False),
+            (marker, "==42==AddressSanitizer: libc interceptors initialized\n", True),
+        ):
+            run = {"returncode": 0, "stdout": stdout, "stderr": stderr}
+            with self.subTest(stdout=stdout, stderr=stderr), patch.object(
+                runner, "run_command", side_effect=[{"returncode": 0}, run]
+            ), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                result = runner.run_suite(Path("test"), ["cc"], {"upstream_native": []}, 10)
+                self.assertEqual(result["runs"]["upstream_native"]["ok"], passed)
+                self.assertEqual(result["ok"], passed)
+
     def test_control_report_requires_each_case_and_summary(self):
         cases = [f"CASE {name} CONTROL PASS" for name in runner.CONTROL_CASES]
         summary = "SUMMARY control=7 negative=0 failures=0"
