@@ -108,8 +108,12 @@ class ReplayProtocolTests(unittest.TestCase):
                 ("CONTRACT MISMATCH: tag\n", "AddressSanitizer: heap-buffer-overflow", "sanitizer", None),
                 ("CONTRACT MISMATCH: unknown\n", "", "error", None)):
             completed = subprocess.CompletedProcess([], 2, stdout=stdout, stderr=stderr)
-            with self.subTest(stdout=stdout, stderr=stderr), patch.object(replay.subprocess, "run", return_value=completed):
+            with self.subTest(stdout=stdout, stderr=stderr), patch.dict("os.environ", {
+                    "ASAN_OPTIONS": "verbosity=1:log_path=report"}), patch.object(
+                    replay.subprocess, "run", return_value=completed) as run:
                 result = replay.replay_case(case, Path("unused-test-binary"))
+                self.assertEqual(run.call_args.kwargs["env"]["ASAN_OPTIONS"],
+                                 "verbosity=1:log_path=report:log_path=stderr")
                 self.assertEqual(result["verdict"], verdict)
                 self.assertEqual(result["mismatch_kind"], kind)
 

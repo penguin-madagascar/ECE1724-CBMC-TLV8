@@ -21,8 +21,11 @@ class DefectRunnerTests(unittest.TestCase):
             run = {"returncode": 0, "stdout": stdout, "stderr": stderr}
             with self.subTest(stdout=stdout, stderr=stderr), patch.object(
                 runner, "run_command", side_effect=[{"returncode": 0}, run]
-            ), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            ) as command, patch.dict("os.environ", {"UBSAN_OPTIONS": "halt_on_error=0:log_path=report"}), \
+                    redirect_stdout(StringIO()), redirect_stderr(StringIO()):
                 result = runner.run_suite(Path("test"), ["cc"], {"upstream_native": []}, 10)
+                self.assertEqual(command.call_args.kwargs["env"]["UBSAN_OPTIONS"],
+                                 "halt_on_error=0:log_path=report:log_path=stderr")
                 self.assertEqual(result["runs"]["upstream_native"]["ok"], passed)
                 self.assertEqual(result["ok"], passed)
 

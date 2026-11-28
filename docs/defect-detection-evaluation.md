@@ -38,6 +38,11 @@ wire size and tag. The sequence API must report one record at both capacities.
 All three calls check the payload length and position and preserve the input.
 The runner requires a passing result for every encoding and API.
 
+The native experiments and replay driver capture ASan and UBSan diagnostics
+in standard error, including when the calling shell sets a different
+`log_path`. A reported sanitizer error makes the test fail even if the binary
+continues and exits successfully.
+
 To run the controls and guard-page test alone, use
 `python3 scripts/run_defect_experiments.py --skip-existing`. The full run also
 executes the upstream/reference fixtures and the TvLV equivalence sweep.

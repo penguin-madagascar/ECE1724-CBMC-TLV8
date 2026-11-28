@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -83,6 +84,15 @@ def has_sanitizer_error(stdout: str, stderr: str) -> bool:
     return re.search(pattern, stdout) is not None or re.search(pattern, stderr) is not None
 
 
+def sanitizer_environment() -> dict[str, str]:
+    """Keep recoverable diagnostics in the output captured by the verifier."""
+    env = os.environ.copy()
+    for name in ("ASAN_OPTIONS", "UBSAN_OPTIONS"):
+        options = env.get(name)
+        env[name] = options + ":log_path=stderr" if options else "log_path=stderr"
+    return env
+
+
 def native_verdict(exitcode: int, stdout: str, stderr: str = "") -> str:
     if has_sanitizer_error(stdout, stderr):
         return "sanitizer"
@@ -110,7 +120,8 @@ def replay_case(case: dict, binary: Path, *, timeout: float = 120) -> dict:
                 "--profile", case["profile"], "--capacity", str(case["capacity"]),
                 "--input", str(input_path), "--null-empty", str(int(case["null_kind"] == "null"))]
         try:
-            run = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+            run = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                                 env=sanitizer_environment())
         except subprocess.TimeoutExpired:
             return {"argv": argv, "verdict": "unresolved", "timeout": True}
     verdict = native_verdict(run.returncode, run.stdout, run.stderr)

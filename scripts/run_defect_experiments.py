@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from build_upstream import LOCK_PATH, ROOT, prepare_source
-from replay_counterexample import has_sanitizer_error
+from replay_counterexample import has_sanitizer_error, sanitizer_environment
 
 SHIM = ROOT / "tests/native_shim"
 CONTROL_CASES = (
@@ -92,10 +92,10 @@ def compiler_command(explicit: str | None) -> list[str]:
     raise SystemExit("C compiler not found; set CC or pass --cc")
 
 
-def run_command(argv: list[str], timeout: float) -> dict:
+def run_command(argv: list[str], timeout: float, *, env: dict[str, str] | None = None) -> dict:
     start = time.monotonic()
     try:
-        process = subprocess.run(argv, cwd=ROOT, capture_output=True, timeout=timeout)
+        process = subprocess.run(argv, cwd=ROOT, capture_output=True, timeout=timeout, env=env)
         code, out, err = process.returncode, process.stdout, process.stderr
     except subprocess.TimeoutExpired as exc:
         code, out, err = None, exc.stdout or b"", exc.stderr or b""
@@ -112,7 +112,7 @@ def run_suite(executable: Path, compile_argv: list[str], modes: dict[str, list[s
         print(compile_run["stderr"] or compile_run["stdout"] or "Compilation timed out", file=sys.stderr)
         return result
     for suite, args in modes.items():
-        run = run_command([str(executable), *args], timeout)
+        run = run_command([str(executable), *args], timeout, env=sanitizer_environment())
         run["ok"] = (run["returncode"] == 0 and not has_sanitizer_error(run["stdout"], run["stderr"])
                      and validate_output(suite, run["stdout"]))
         result["runs"][suite] = run
