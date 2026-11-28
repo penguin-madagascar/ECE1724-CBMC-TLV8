@@ -124,6 +124,16 @@ class UpstreamRunnerTests(unittest.TestCase):
         self.assertIn("--unwindset", argv)
         self.assertIn("257", argv[argv.index("--unwindset") + 1])
 
+    def test_relative_upstream_checkout_has_the_same_command_and_input_inventory(self):
+        relative = Path("build/upstream/source")
+        absolute = relative.resolve()
+        for target in ("osmo-one", "osmo-sequence"):
+            with self.subTest(target=target):
+                argv = runner.command("verify", 8, "cbmc", target=target, source=relative)
+                self.assertEqual(argv, runner.command("verify", 8, "cbmc", target=target, source=absolute))
+                self.assertIn(f'-DSTUDY_NS_SOURCE="{absolute / "src/gb/gprs_ns2.c"}"', argv)
+                self.assertEqual(runner.source_inputs(target, relative), runner.source_inputs(target, absolute))
+
     def test_upstream_cover_uses_supplied_exact_goals(self):
         data = [{"goals": [{"goal": "harness_one.coverage.1", "status": "satisfied"}]}]
         self.assertEqual(runner.evaluate("cover", data, 0, expected_goals={"harness_one.coverage.1"})[0], "passed")

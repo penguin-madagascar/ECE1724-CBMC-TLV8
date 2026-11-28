@@ -229,6 +229,7 @@ def validate_configuration(config: dict) -> None:
 def source_inputs(target: str, source: Path = UPSTREAM) -> list[Path]:
     if target == "baseline":
         return [ROOT / name for name in INPUTS]
+    source = source.resolve()
     inputs = [source / "src/gsm/tlv_parser.c", source / "src/gb/gprs_ns2.c",
               ROOT / "src/upstream_config.c", ROOT / "verification/reference.c",
               ROOT / "verification/upstream_harness.c", ROOT / "include/study.h",
@@ -251,6 +252,7 @@ def command(mode: str, bound: int, cbmc: str, *, target: str = "baseline",
                 "-I", str(ROOT / "include"), "--function", "harness", "--c11",
                 "--arch", "arm64", "--os", "macos", "--unwind", str(max(17, bound + 1))]
     else:
+        source = source.resolve()
         argv = [cbmc, str(source / "src/gsm/tlv_parser.c"), str(ROOT / "src/upstream_config.c"),
                 str(ROOT / "verification/reference.c"), str(ROOT / "verification/upstream_harness.c")]
         for include in (ROOT / "include", source / "include", ROOT / "build/upstream/normal",
