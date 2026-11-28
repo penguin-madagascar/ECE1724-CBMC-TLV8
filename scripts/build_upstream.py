@@ -4,6 +4,8 @@
 The canonical source is never bootstrapped in place. Each build uses its own
 complete copy; build_variant also accepts explicit experimental source trees.
 """
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -56,11 +58,16 @@ def extract_source(archive: Path, destination: Path) -> None:
                     with stream.extractfile(member) as source, target.open("wb") as output:
                         shutil.copyfileobj(source, output)
                     target.chmod(member.mode)
-        if destination.exists():
-            if tree_hashes(destination) != tree_hashes(unpacked):
-                raise ValueError(f"canonical source was modified: {destination}")
-        else:
-            unpacked.rename(destination)
+        if not destination.exists():
+            try:
+                unpacked.rename(destination)
+                return
+            except OSError:
+                if not destination.is_dir():
+                    raise
+                # Another build may have installed the canonical tree first.
+        if tree_hashes(destination) != tree_hashes(unpacked):
+            raise ValueError(f"canonical source was modified: {destination}")
 
 
 def prepare_source() -> Path:
@@ -68,10 +75,16 @@ def prepare_source() -> Path:
     archive = UPSTREAM / f"libosmocore-{lock['commit']}.tar.gz"
     archive.parent.mkdir(parents=True, exist_ok=True)
     if not archive.exists():
-        partial = archive.with_suffix(".download")
-        urllib.request.urlretrieve(lock["url"], partial)
-        verify_checksum(partial, lock["sha256"])
-        partial.rename(archive)
+        with tempfile.TemporaryDirectory(dir=UPSTREAM) as tmp:
+            partial = Path(tmp) / archive.name
+            urllib.request.urlretrieve(lock["url"], partial)
+            verify_checksum(partial, lock["sha256"])
+            try:
+                partial.replace(archive)
+            except PermissionError:
+                # Windows may hold a concurrently installed archive open for reading.
+                if not archive.is_file():
+                    raise
     verify_checksum(archive, lock["sha256"])
     source = UPSTREAM / "source"
     extract_source(archive, source)

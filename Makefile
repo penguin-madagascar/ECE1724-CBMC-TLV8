@@ -36,7 +36,7 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-
 	-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory \
 	-e GIT_CONFIG_VALUE_0=/workspace $(IMAGE)
 
-.PHONY: demo test-demo test test-runner verify-smoke cover-smoke check-assumptions \
+.PHONY: demo test-demo test test-runner test-defect-detection verify-smoke cover-smoke check-assumptions \
 	check-baseline image upstream test-upstream test-tvlv-equivalence test-tvlv-equivalence-container \
 	verify-tvlv-equivalence verify-tvlv-equivalence-container \
 	check-container check \
@@ -68,6 +68,9 @@ test: $(BASELINE_BUILD)/test_tlv $(BASELINE_BUILD)/test_tlv_sanitized
 
 test-runner:
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
+
+test-defect-detection:
+	$(PYTHON) scripts/run_defect_experiments.py
 
 verify-smoke:
 	CC="$(CC)" $(PYTHON) scripts/run_cbmc.py verify --cbmc "$(CBMC)" --timeout "$(TIMEOUT)"
@@ -141,6 +144,7 @@ test-upstream: build/test_upstream build/test_upstream_sanitized build/replay
 	done
 
 check-container: upstream test test-runner test-upstream
+	$(PYTHON) scripts/run_defect_experiments.py --skip-existing
 	$(PYTHON) scripts/run_cbmc.py verify --target osmo-one --profile tlv8 --bounds 8 --timeout $(TIMEOUT)
 	$(PYTHON) scripts/run_cbmc.py verify --target osmo-one --profile ns-ipv4 --bounds 8 --timeout $(TIMEOUT)
 	$(PYTHON) scripts/run_cbmc.py verify --target osmo-sequence --profile tlv8 --capacity 1 --bounds 8 --case duplicate-smoke --timeout $(TIMEOUT)

@@ -26,7 +26,7 @@ contract tests using Node.js, which is optional for the existing C/Python checks
 
 ## Run the checks
 
-Docker is the only host dependency for the upstream study. The pinned Ubuntu
+Docker is the only host dependency for the containerized upstream study. The pinned Ubuntu
 24.04 ARM64 image installs CBMC 6.11.0 and the upstream build tools. On Apple
 Silicon it runs natively. Initial execution downloads the verified toolchain and
 complete upstream source, then builds ordinary and ASan/UBSan library prefixes:
@@ -92,6 +92,11 @@ CBMC installed on the host:
 make check-baseline
 ```
 
+To run the native parser contract tests with Python 3.10+ and a C compiler, use
+`make test-defect-detection`. It builds the pinned parser on the host and
+records the controls, fixture counts and guard-page results for that run.
+See [Native defect-detection tests](docs/defect-detection-evaluation.md).
+
 `make clean` removes build products and dependency caches, while preserving
 experimental results. The image can be reused after cleaning.
 
@@ -142,5 +147,5 @@ The complete [libosmocore source](https://github.com/osmocom/libosmocore/tree/73
 is fetched by its locked commit and archive SHA-256. Original copyright notices
 and `COPYING` remain intact in source and build copies. Parser and NS source
 carry GPL-2.0-or-later terms; linked study programs must be distributed under
-compatible terms. This iteration evaluates the unmodified upstream parser;
-artificial-defect detection experiments are deferred and excluded from checks.
+compatible terms. The native controls exercise the unmodified upstream parser
+and test how the reference checks respond to deliberately altered observations.

@@ -1,0 +1,42 @@
+"""A native run must report the expected cases and fixture counts."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import run_defect_experiments as runner
+
+
+class DefectRunnerTests(unittest.TestCase):
+    def test_control_report_requires_each_case_and_summary(self):
+        cases = [f"CASE {name} CONTROL PASS" for name in runner.CONTROL_CASES]
+        summary = "SUMMARY control=7 negative=0 failures=0"
+        self.assertTrue(runner.validate_output("control", "\n".join([*cases, summary])))
+        for lines in ([*cases[:-1], cases[0], summary], cases, [*cases, summary, summary]):
+            with self.subTest(lines=lines):
+                self.assertFalse(runner.validate_output("control", "\n".join(lines)))
+
+    def test_single_negative_case_cannot_stand_in_for_all_fifteen(self):
+        case = ("CASE consumption_one_plus1 NEGATIVE DETECTED "
+                "harness_one.assertion.1 expected=harness_one.assertion.1")
+        report = "\n".join([case] * 15 + ["SUMMARY control=0 negative=15 failures=0"])
+        self.assertFalse(runner.validate_output("negative", report))
+
+    def test_native_results_require_the_expected_number_of_checks(self):
+        reports = [
+            ("guard_page", "PASS guard-page parser reads: {} calls", (102,), (0, 101)),
+            ("upstream_native", "PASS: {} upstream/reference fixtures and sequence prefixes",
+             (871, 872), (0, 870)),
+            ("tvlv_equivalence_native", "PASS: {} single-record pairs and 2688 pairs with a TV suffix",
+             (2688,), (0, 2687)),
+            ("tvlv_equivalence_native", "PASS: 2688 single-record pairs and {} pairs with a TV suffix",
+             (2688,), (0, 2687)),
+        ]
+        for suite, template, passing, failing in reports:
+            for count in (*passing, *failing):
+                with self.subTest(suite=suite, report=template.format(count)):
+                    self.assertEqual(runner.validate_output(suite, template.format(count)), count in passing)
+
+
+if __name__ == "__main__":
+    unittest.main()
