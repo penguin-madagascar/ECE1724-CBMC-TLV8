@@ -8,6 +8,21 @@
   "raw_reports": 64,
   "cbmc_version": "6.11.0",
   "upstream_commit": "73fed749b1e0ccb8f55226adab0f023561e51ed3",
+  "bundled_measurement": {
+    "archive": "evidence/ns14-k1-20261128T003617Z.zip",
+    "archive_sha256": "b3c64932c6af2d518dd02a55f0c1a7b8bddf3f80f8b6c80027e80149cb464128",
+    "index_sha256": "ec946f8678943c426d2a7f3bc1613cc8dea75789cd44fba5f15b26ac31f32a5b"
+  },
+  "static_inventories": {
+    "empty_null": {
+      "count": 664,
+      "sha256": "09969b14d037cbc5ae920028b23204cb771117ab614613508e59c58696eac39f"
+    },
+    "other_partitions": {
+      "count": 686,
+      "sha256": "4fd22e2290bb2fb56a6ddb220001239d2d0dcf55736149d69d94ec529078bd83"
+    }
+  },
   "historical_index": {
     "path": "results/ns14-followup/20261125T234151Z-ae43baff/prefix-audit.json",
     "sha256": "4ba375a4697e5990fbfdad10a5a6790becac991114788616509b8065d80a365a"

@@ -116,6 +116,10 @@ experimental results. The image can be reused after cleaning.
 - [Week 1 baseline format and independent reference relation](docs/format.md)
 - [Historical Week 1 results and limits](docs/week1-summary.md)
 
+To audit the bundled NS IPv4 K=1 results from a full clone, run
+`python3 scripts/audit_ns14.py check` with Python 3.10+. It reads the raw CBMC
+reports offline and verifies them against the recorded revision and checksums.
+
 The main profiles cover ordinary TLV8 and the real NS IPv4 table's TvLV, TV,
 and fixed-size encodings. Sequence output is a zero-copy table indexed by tag:
 the first K occurrences are retained, further occurrences are parsed and dropped,

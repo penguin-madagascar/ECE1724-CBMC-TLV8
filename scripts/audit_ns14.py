@@ -9,6 +9,8 @@ from pathlib import Path
 import platform
 import shutil
 import sys
+import tempfile
+import zipfile
 
 import run_cbmc as runner
 from build_upstream import prepare_source
@@ -85,7 +87,10 @@ def acquire(folder, timeout, workers):
             mode, config = futures[future]
             name = job_name(mode, config)
             run = future.result()
-            print(f"{name}: {run['verdict']} ({run['wall_seconds']:.2f}s)", flush=True)
+            status = run["verdict"]
+            if mode == "cover" and run["coverage_complete"] and run["exitcode"] == 0:
+                status = f"{len(run['covered_names'])}/{len(GOALS)} goals reached"
+            print(f"{name}: {status} ({run['wall_seconds']:.2f}s)", flush=True)
             require(run["sha256"] == hashes, "Source changed during the study")
             argv = normalize(run["argv"])
             require(argv == normalized_command(mode, config), f"{name}: unexpected command")
@@ -169,10 +174,11 @@ def check(folder, expected_index=None):
                 check_partition_contracts(name, config, properties)
                 reported = {p["property"] for p in properties}
                 require(loops is not None and reported == static | loops, f"{name}: wrong proof inventory")
-                # The documented L=14 run with this pinned model measured 686
-                # static properties and two additional dynamic unwind checks.
-                if config["exact_length"] == 14:
-                    require(len(static - loops) >= 686, f"{name}: static census below the recorded L=14 floor")
+                kind = "empty_null" if config["null_kind"] == "null" else "other_partitions"
+                expected = SPEC["static_inventories"][kind]
+                encoded = ("\n".join(sorted(static)) + "\n").encode("utf-8")
+                require(len(static) == expected["count"] and hashlib.sha256(encoded).hexdigest() == expected["sha256"],
+                        f"{name}: static IDs differ from the independent census")
                 proofs += counts["SUCCESS"]
             elif mode == "cover":
                 labels = runner.cover_labels_at_source(data, harness, "harness_sequence")
@@ -201,6 +207,19 @@ def check(folder, expected_index=None):
             "index_sha256": sha256(index_path)}
 
 
+def check_bundled(expected_index=None):
+    evidence = SPEC["bundled_measurement"]
+    archive = runner.ROOT / evidence["archive"]
+    require(sha256(archive) == evidence["archive_sha256"], "Bundled archive SHA-256 mismatch")
+    if expected_index is not None:
+        require(expected_index == evidence["index_sha256"], "Bundled index SHA-256 mismatch")
+    with tempfile.TemporaryDirectory() as tmp:
+        # Only unpack the repository archive whose complete digest matched above.
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.extractall(tmp)
+        return check(Path(tmp), evidence["index_sha256"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -208,7 +227,7 @@ def main():
     record.add_argument("--timeout", type=int, default=1800, help="seconds per job, including its census")
     record.add_argument("--jobs", type=int, default=1, help="number of concurrent CBMC jobs")
     audit = commands.add_parser("check", help="verify a previously recorded directory offline")
-    audit.add_argument("folder", type=Path)
+    audit.add_argument("folder", type=Path, nargs="?", help="unpacked run (defaults to the bundled measurement)")
     audit.add_argument("--sha256", help="trusted SHA-256 of the supplied index.json")
     args = parser.parse_args()
     if args.command == "record":
@@ -219,7 +238,7 @@ def main():
         acquire(folder, args.timeout, args.jobs)
         result = check(folder)
     else:
-        result = check(args.folder, args.sha256)
+        result = check(args.folder, args.sha256) if args.folder is not None else check_bundled(args.sha256)
     print(json.dumps(result, indent=2))
 
 

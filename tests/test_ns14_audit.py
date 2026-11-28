@@ -1,4 +1,5 @@
 """Check the portable NS14 evidence format with small synthetic CBMC reports."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -35,16 +36,13 @@ def make_bundle(folder):
             if mode == "verify":
                 props = [{"property": "harness_sequence.assertion.1", "status": "SUCCESS",
                           "description": "sequence: exact status and count including dropped records"}]
-                if n:
+                if kind != "null":
                     props.append({"property": "check_input.assertion.1", "status": "SUCCESS",
                                   "description": "input bytes are preserved"})
-                if n != 1:
-                    for i, field in enumerate(("offsets", "lengths"), start=2):
-                        props.append({"property": f"harness_sequence.assertion.{i}", "status": "SUCCESS",
-                                      "description": f"sequence: first K occurrence {field} and absent slots"})
-                if n == 14:
-                    props.extend({"property": f"synthetic.safety.{i}", "status": "SUCCESS"}
-                                 for i in range(686 - len(props)))
+                for i, field in enumerate(("offsets", "lengths"), start=2):
+                    props.append({"property": f"harness_sequence.assertion.{i}", "status": "SUCCESS",
+                                  "description": f"sequence: first K occurrence {field} and absent slots"})
+                props.append({"property": "synthetic.safety.0", "status": "SUCCESS"})
                 census = path.with_suffix(".properties.json")
                 write(census, [{"properties": [{"name": p["property"]} for p in props]}])
                 job.update(census_exitcode=0, census_timeout=False, census_sha256=audit.sha256(census))
@@ -85,6 +83,16 @@ class AuditTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.index = make_bundle(self.folder)
+        # Independent expected ID lists for the synthetic proof reports.
+        common = (b"harness_sequence.assertion.1\nharness_sequence.assertion.2\n"
+                  b"harness_sequence.assertion.3\nsynthetic.safety.0\n")
+        inventories = patch.dict(audit.SPEC, {"static_inventories": {
+            "empty_null": {"count": 4, "sha256": hashlib.sha256(common).hexdigest()},
+            "other_partitions": {"count": 5,
+                                 "sha256": hashlib.sha256(b"check_input.assertion.1\n" + common).hexdigest()},
+        }})
+        inventories.start()
+        self.addCleanup(inventories.stop)
         # These reports exercise solver semantics. Git/source checks have their own fixtures.
         provenance = patch.object(audit, "verify_provenance",
                                   return_value=audit.sha256(self.folder / audit.HARNESS.name))
@@ -122,27 +130,34 @@ class AuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty-input coverage"):
             audit.check(self.folder)
 
-    def remove_property(self, n, ident):
-        job = self.index["jobs"][f"verify/{n}-bytes"]
+    def change_property(self, partition, ident, replacement=None):
+        job = self.index["jobs"][f"verify/{partition}"]
         path = self.folder / job["raw"]
         census = path.with_suffix(".properties.json")
         for raw, group, key, digest in ((path, "result", "property", "sha256"),
                                         (census, "properties", "name", "census_sha256")):
             doc = json.loads(raw.read_bytes())
-            doc[0][group] = [p for p in doc[0][group] if p[key] != ident]
+            prop = next(p for p in doc[0][group] if p[key] == ident)
+            if replacement is None:
+                doc[0][group].remove(prop)
+            else:
+                prop[key] = replacement
             write(raw, doc)
             job[digest] = audit.sha256(raw)
         audit.save(self.folder, self.index)
 
     def test_rehashed_proof_and_census_both_omit_retained_length(self):
-        self.remove_property(2, "harness_sequence.assertion.3")
+        self.change_property("2-bytes", "harness_sequence.assertion.3")
         with self.assertRaisesRegex(ValueError, "missing contract harness_sequence.assertion.3"):
             audit.check(self.folder)
 
-    def test_rehashed_length14_census_below_pinned_floor(self):
-        self.remove_property(14, "synthetic.safety.0")
-        with self.assertRaisesRegex(ValueError, "L=14 floor"):
-            audit.check(self.folder)
+    def test_rehashed_proof_and_census_must_match_the_independent_ids(self):
+        for partition in ("0-null", "0-nonnull", "1-bytes", "14-bytes"):
+            with self.subTest(partition=partition):
+                self.change_property(partition, "synthetic.safety.0", "synthetic.substitute")
+                with self.assertRaisesRegex(ValueError, f"verify/{partition}: static IDs"):
+                    audit.check(self.folder)
+                self.change_property(partition, "synthetic.substitute", "synthetic.safety.0")
 
     def test_missing_raw_and_changed_static_or_semantic_evidence(self):
         job = self.index["jobs"]["verify/14-bytes"]

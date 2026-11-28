@@ -6,6 +6,27 @@ partitions passed the proof and assumption checks. Their coverage reports accoun
 for every expected goal in each partition and reach all 15 goals in the union.
 Lengths 15 and 16 remain unresolved for this profile and capacity.
 
+## Verify the bundled measurement offline
+
+From a full Git clone with Python 3.10+ and Git, run:
+
+```sh
+python3 scripts/audit_ns14.py check
+```
+
+The [evidence archive](../evidence/ns14-k1-20261128T003617Z.zip) contains an
+independent measurement started on November 28, 2026 UTC at revision
+`9938e49ad8c8473d64d22d9cf8504d7e545a23d6`. The collector ran CBMC 6.11.0
+in a Linux ARM64 container with 7 GiB of memory, zero swap, three workers and a
+1,800-second limit per job. It ran all 48 jobs from scratch. The audit checks
+the archive and index digests from the [tracked manifest](../config/ns14-audit.json),
+then reads all 64 original JSON reports. It verifies 10,982 proof properties,
+all 15 named coverage goals across the 16 partitions, and 30 reached assumption
+goals. At exactly 14 bytes the proof passed 688 properties and reached the
+13 coverage goals available to a nonempty input.
+
+The November 25 measurements and timings below describe the earlier run.
+
 ## Input domain
 
 The experiment calls libosmocore's `tlv_parse2` with the original NS IPv4 tag
@@ -115,6 +136,11 @@ The recorder prints its directory under `results/ns14-audit/` and writes
 proof, static census, coverage and assumptions for every partition. The check
 maps coverage IDs to the pinned harness, compares proof IDs to the static and
 dynamic inventories, and checks assumption sites separately for each partition.
+The locked CBMC 6.11.0 image also produced a separate `--show-properties`
+census for each of the 16 partitions. The empty NULL partition has 664 static
+IDs. The other 15 partitions share a set of 686. The audit checks the exact
+ID set against the corresponding digest in `config/ns14-audit.json`. Each
+digest covers the sorted IDs encoded in UTF-8, with LF after every ID.
 Any missing job, timeout, digest mismatch or incomplete evidence prevents a
 passing result. The final line group includes the SHA-256 of the completed index.
 
