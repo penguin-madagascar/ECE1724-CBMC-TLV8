@@ -572,6 +572,23 @@ class PartitionTests(unittest.TestCase):
                                            destination=Path(directory))
             self.assertEqual(run["verdict"], "failed")
 
+    def test_timed_out_proof_keeps_diagnostic_but_remains_unresolved(self):
+        diagnostic = [{"result": [{"property": "h.assertion.1", "status": "FAILURE"}]}]
+
+        def measure(argv, stdout, stderr, timeout):
+            stdout.write_text(json.dumps(diagnostic))
+            return dict(timeout=True, exitcode=-9)
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(runner, "ROOT", Path(directory)), \
+                patch.object(runner, "measure", side_effect=measure) as probe, \
+                patch.object(runner, "source_inputs", return_value=[]):
+            run = runner.run_configuration("verify", self.config, cbmc="cbmc", timeout=1,
+                                           destination=Path(directory))
+            self.assertEqual(run["verdict"], "unresolved")
+            self.assertEqual(json.loads((Path(directory) / run["log"]).read_text()), diagnostic)
+            probe.assert_called_once()
+
     def test_duplicate_property_ids_and_malformed_entries_fail_closed(self):
         for entries in ([{"property": "h.unwind.0", "status": "SUCCESS"}] * 2,
                         [None], [{"status": []}], [{"property": [], "status": "SUCCESS"}]):

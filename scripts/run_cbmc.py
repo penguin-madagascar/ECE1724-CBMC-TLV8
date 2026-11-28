@@ -416,11 +416,12 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
     if mode == "verify":
         expected_unwinds = recorded_unwind_properties(config, source)
         run["required_unwind_properties"] = sorted(expected_unwinds) if expected_unwinds is not None else None
-        try:
-            proof_data = json.loads(log.read_text())
-        except json.JSONDecodeError:
-            proof_data = None
-        proof_failed = evaluate("verify", proof_data, run["exitcode"])[0] == "failed"
+        if not run["timeout"]:
+            try:
+                proof_data = json.loads(log.read_text())
+            except json.JSONDecodeError:
+                proof_data = None
+            proof_failed = evaluate("verify", proof_data, run["exitcode"])[0] == "failed"
     expected_properties = None
     if mode == "verify" and not proof_failed and not run["timeout"] and run["exitcode"] == 0:
         remaining = timeout - run["wall_seconds"]
