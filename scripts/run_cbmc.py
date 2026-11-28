@@ -26,7 +26,7 @@ GOALS = (
 
 def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None = None,
              expected_properties: set | None = None, expected_unwinds: set | None = None,
-             allow_empty_assumptions: bool = False) -> tuple[str, dict]:
+             expected_assumption_sites: set | None = None) -> tuple[str, dict]:
     """Accept only explicit, complete successful properties or coverage goals."""
     if mode == "verify":
         raw_properties = [item for record in data if isinstance(record, dict)
@@ -52,10 +52,7 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
         return "unresolved", {}
     counts = dict(Counter(item.get("status", "missing") for item in entries))
     if mode == "verify":
-        complete = any(".unwind." in item.get("property", "")
-                       or item.get("propertyClass") == "unwind" for item in entries)
-        if expected_properties is not None:
-            complete = bool(expected_properties) and expected_properties <= set(identifiers)
+        complete = bool(expected_properties) and expected_properties <= set(identifiers)
         if expected_unwinds is not None:
             complete = complete and expected_unwinds <= set(identifiers)
         statuses = [record["cProverStatus"] for record in data if "cProverStatus" in record]
@@ -64,12 +61,12 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
     else:
         success = all(item.get("status") == "satisfied" for item in entries)
         if mode == "assumptions":
-            success = success and complete_assumption_goals(data, allow_empty=allow_empty_assumptions)
+            success = success and complete_assumption_goals(data, expected_assumption_sites)
         if mode == "cover":
             identifiers = {item.get("goal") for item in entries}
             success = success and identifiers == (expected_goals if expected_goals is not None else {
                 f"harness.coverage.{index}" for index in range(1, len(GOALS) + 1)})
-    if exitcode == 0 and success and (entries or (mode == "assumptions" and allow_empty_assumptions)):
+    if exitcode == 0 and success and (entries or mode == "assumptions"):
         verdict = "passed"
     elif any(item.get("status") in ("FAILURE", "failed") for item in entries) or exitcode == 10:
         verdict = "failed"
@@ -78,8 +75,10 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
     return verdict, counts
 
 
-def complete_assumption_goals(data: list, *, allow_empty: bool = False) -> bool:
-    """Require consistent summaries and one before/after goal for each assume."""
+def complete_assumption_goals(data: list, expected_sites: set | None) -> bool:
+    """Require one matching before/after pair at each independently expected site."""
+    if expected_sites is None:
+        return False
     identifiers = set()
     pairs = {}
     census_records = 0
@@ -102,9 +101,56 @@ def complete_assumption_goals(data: list, *, allow_empty: bool = False) -> bool:
                     or any(not isinstance(location.get(key), str) for key in ("file", "function", "line"))):
                 return False
             identifiers.add(identifier)
-            key = (location["file"], location["function"], location["line"], description[2])
+            file = "/".join(location["file"].replace("\\", "/").split("/")[-2:])
+            key = (file, location["function"], location["line"], description[2])
             pairs.setdefault(key, Counter())[description[1]] += 1
-    return (bool(pairs) or (allow_empty and census_records == 1)) and all(counts == {"before": 1, "after": 1} for counts in pairs.values())
+    return ((bool(expected_sites) or census_records == 1) and len(pairs) == len(expected_sites)
+            and {key[:3] for key in pairs} == expected_sites
+            and all(counts == {"before": 1, "after": 1} for counts in pairs.values()))
+
+
+def assumption_site_locations(harness: Path, calls: dict[str, str]) -> set:
+    """Map the selected source statements to CBMC locations for this harness revision."""
+    locations = set()
+    seen = set()
+    for line, text in enumerate(harness.read_text().splitlines(), 1):
+        statement = text.strip()
+        if statement in calls:
+            if statement in seen:
+                raise ValueError(f"ambiguous assumption site in {harness}: {statement}")
+            seen.add(statement)
+            locations.add((f"verification/{harness.name}", calls[statement], str(line)))
+    if seen != calls.keys():
+        raise ValueError(f"missing assumption sites in {harness}: {sorted(calls.keys() - seen)}")
+    return locations
+
+
+def expected_assumption_sites(config: dict, harness: Path | None = None) -> set:
+    """Expected source sites after selecting the active configuration's C branches."""
+    baseline = config["target"] == "baseline"
+    filename = "harness.c" if baseline else "upstream_harness.c"
+    function = "harness" if baseline else "make_input"
+    expressions = []
+    if config.get("exact_length") is None:
+        expressions.append("len <= MAX_INPUT")
+    if config.get("null_kind") != "null":
+        expressions.append("input != NULL")
+    directed = {
+        "arbitrary": (),
+        "tlv255": ("len == 256 || len == 257", "input[1] == 255"),
+        "tvlv127": ("len == 128 || len == 129", "input[0] <= 6 && input[1] == 255"),
+        "tvlv128": ("len == 130 || len == 131", "input[0] <= 6 && input[1] == 0 && input[2] == 128"),
+        "tvlv128-tv": ("len == 132 || len == 133", "input[0] <= 6 && input[1] == 0 && input[2] == 128",
+                      "input[131] == 10"),
+        "duplicate-smoke": ("len >= 4 && len <= 8", "input[0] == 42", "input[1] <= 2",
+                            "second + 2 <= len", "input[second] == input[0]", "input[second + 1] <= 2",
+                            "second + 2 + (size_t)input[second + 1] == len"),
+    }
+    expressions.extend(directed[config["case"]])
+    calls = {f"__CPROVER_assume({expr});": function for expr in expressions}
+    if config["target"] == "osmo-sequence" and config.get("query_slot") is None:
+        calls["__CPROVER_assume(query_slot < CAPACITY);"] = "harness_sequence"
+    return assumption_site_locations(harness or ROOT / "verification" / filename, calls)
 
 
 STRATEGIES = {
@@ -370,7 +416,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
             proof_data = None
         proof_failed = evaluate("verify", proof_data, run["exitcode"])[0] == "failed"
     expected_properties = None
-    if mode == "verify" and not proof_failed and target != "baseline" and not run["timeout"] and run["exitcode"] == 0:
+    if mode == "verify" and not proof_failed and not run["timeout"] and run["exitcode"] == 0:
         remaining = timeout - run["wall_seconds"]
         manifest_log = log.with_suffix(".properties.json")
         manifest_argv = argv + ["--show-properties"]
@@ -415,15 +461,20 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                 if coverage_complete:
                     covered_names = sorted(names[goal["goal"]] for record in data
                                            for goal in record.get("goals", []) if goal["status"] == "satisfied")
-            allow_empty = (target == "osmo-sequence" and config.get("exact_length") == 0
-                           and config.get("null_kind") == "null" and config.get("query_slot") is not None)
+            sites = expected_assumption_sites(config) if mode == "assumptions" else None
+            if sites is not None:
+                run["required_assumption_sites"] = sorted(sites)
             verdict, counts = evaluate(mode, data, run["exitcode"], expected_goals=goals,
                                        expected_properties=expected_properties,
                                        expected_unwinds=expected_unwinds,
-                                       allow_empty_assumptions=allow_empty)
-            if (mode == "verify" and target != "baseline" and verdict == "passed"
-                    and (expected_properties is None or not complete_upstream_properties(data, config))):
-                verdict = "unresolved"
+                                       expected_assumption_sites=sites)
+            if mode == "verify" and verdict == "passed":
+                if target == "baseline":
+                    complete = complete_baseline_properties(data, config["bound"], expected_properties)
+                else:
+                    complete = complete_upstream_properties(data, config)
+                if not complete:
+                    verdict = "unresolved"
             if mode == "cover" and target != "baseline" and not coverage_complete:
                 verdict = "unresolved"
     if proof_failed:
@@ -468,6 +519,31 @@ def cover_labels_at_source(data: list, harness: Path, function: str) -> dict[str
                 if label.startswith("cover_") and label.endswith(":"):
                     names[goal["goal"]] = label[:-1]
     return names
+
+
+def complete_baseline_properties(data: list, bound: int, inventory: set) -> bool:
+    """Match semantic contracts in addition to the independently emitted static IDs."""
+    required = {
+        "header truncation iff fewer than two input bytes",
+        "value truncation iff declared record exceeds available bytes",
+        "success iff the complete declared record is available",
+        "failure clears the type", "failure clears the payload length",
+        "failure clears the value offset", "failure consumes no bytes",
+    }
+    if bound > 0:
+        required.add("parser leaves every input byte unchanged")
+    if bound >= 2:
+        required.update({
+            "success preserves the encoded type", "success preserves the encoded payload length",
+            "success value begins immediately after the header", "success consumes exactly one encoded record",
+            "half-open value interval starts within the input", "half-open value interval ends within the input",
+            "success payload fits after the header",
+        })
+    properties = [item for record in data for item in record.get("result", [])]
+    static = {item["property"] for item in properties if ".unwind." not in item["property"]}
+    descriptions = {item["description"] for item in properties if item["property"].startswith("harness.assertion.")
+                    and isinstance(item.get("description"), str)}
+    return static == inventory and required <= descriptions
 
 
 def complete_upstream_properties(data: list, config: dict) -> bool:

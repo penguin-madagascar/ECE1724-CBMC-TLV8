@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import json
+import re
 from pathlib import Path
 import unittest
 import sys
@@ -12,6 +13,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/run_cbmc.py"
 spec = importlib.util.spec_from_file_location("run_cbmc", SCRIPT)
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
+
+
+# Stable sites in the checked-in CBMC report from upstream_harness.c at f58c5f1.
+FIXTURE_SITES = {("verification/upstream_harness.c", "make_input", line) for line in ("36", "51")}
 
 
 class VerdictTests(unittest.TestCase):
@@ -29,7 +34,8 @@ class VerdictTests(unittest.TestCase):
             "cover_success_trailing_data"), 1)]}]
 
     def verdict(self, mode, data, exitcode=0):
-        return runner.evaluate(mode, data, exitcode)[0]
+        return runner.evaluate(mode, data, exitcode, expected_properties={"harness.assertion.1"},
+                               expected_unwinds={"harness.unwind.0"}, expected_assumption_sites=FIXTURE_SITES)[0]
 
     def test_only_assumptions_disables_unrelated_builtin_assertions(self):
         for mode in ("verify", "cover", "assumptions"):
@@ -161,12 +167,40 @@ class AssumptionCompletenessTests(unittest.TestCase):
     def setUp(self):
         self.data = json.loads((runner.ROOT / "tests/cases/cbmc/assumptions-one-tlv8.json").read_text())
 
+    def verdict(self, data):
+        return runner.evaluate("assumptions", data, 0, expected_assumption_sites=FIXTURE_SITES)[0]
+
     def test_historical_four_goal_result_is_complete(self):
-        self.assertEqual(runner.evaluate("assumptions", self.data, 0)[0], "passed")
+        self.assertEqual(self.verdict(self.data), "passed")
+
+    def test_missing_whole_site_or_substituted_site_cannot_pass(self):
+        record = self.data[0]
+        for start in (0, 2):
+            subset = record["goals"][start:start + 2]
+            self.assertEqual(self.verdict([dict(record, goals=subset, totalGoals=2, goalsCovered=2)]),
+                             "unresolved")
+        for goal in record["goals"][2:]:
+            goal["sourceLocation"]["line"] = "37"
+        self.assertEqual(self.verdict(self.data), "unresolved")
+
+    def test_preprocessed_domains_have_independent_assumption_inventories(self):
+        full = dict(target="osmo-sequence", case="arbitrary", bound=8, capacity=2)
+        checks = [
+            (dict(target="baseline", case="arbitrary"), 2),
+            (full, 3), (full | {"case": "duplicate-smoke"}, 10),
+            (full | {"target": "osmo-one", "case": "tlv255", "exact_length": 256}, 3),
+            (full | {"case": "tvlv128-tv", "exact_length": 132}, 5),
+            (full | {"exact_length": 0, "query_slot": 0, "null_kind": "null"}, 0),
+            (full | {"exact_length": 0, "query_slot": 0, "null_kind": "nonnull"}, 1),
+            (full | {"exact_length": 14, "query_slot": 0}, 1),
+        ]
+        for config, count in checks:
+            with self.subTest(config=config):
+                self.assertEqual(len(runner.expected_assumption_sites(config)), count)
 
     def test_missing_complete_pair_cannot_pass_with_original_summary(self):
         self.data[0]["goals"] = self.data[0]["goals"][:2]
-        self.assertNotEqual(runner.evaluate("assumptions", self.data, 0)[0], "passed")
+        self.assertNotEqual(self.verdict(self.data), "passed")
 
     def test_missing_before_or_after_cannot_pass_even_with_adjusted_summary(self):
         for index in range(4):
@@ -174,7 +208,7 @@ class AssumptionCompletenessTests(unittest.TestCase):
             data[0]["goals"].pop(index)
             data[0]["totalGoals"] = data[0]["goalsCovered"] = 3
             with self.subTest(index=index):
-                self.assertNotEqual(runner.evaluate("assumptions", data, 0)[0], "passed")
+                self.assertNotEqual(self.verdict(data), "passed")
 
     def test_duplicate_goal_id_wrong_counts_or_missing_summary_cannot_pass(self):
         for alteration in ("duplicate", "covered", "total", "missing"):
@@ -189,7 +223,7 @@ class AssumptionCompletenessTests(unittest.TestCase):
             else:
                 del record["totalGoals"]
             with self.subTest(alteration=alteration):
-                self.assertNotEqual(runner.evaluate("assumptions", data, 0)[0], "passed")
+                self.assertNotEqual(self.verdict(data), "passed")
 
 
 
@@ -325,7 +359,7 @@ class PartitionTests(unittest.TestCase):
                               "description": "assert(false) before assume(x)", "sourceLocation": location}],
                      "totalGoals": 1, "goalsCovered": 1}]
             with self.subTest(location=location):
-                self.assertNotEqual(runner.evaluate("assumptions", data, 0)[0], "passed")
+                self.assertNotEqual(runner.evaluate("assumptions", data, 0, expected_assumption_sites=FIXTURE_SITES)[0], "passed")
 
     def test_upstream_proof_requires_contract_evidence(self):
         config = self.config | {"exact_length": 0}
@@ -378,6 +412,41 @@ class PartitionTests(unittest.TestCase):
         data[0]["result"].append({"property": "h.unwind.0", "status": "FAILURE"})
         self.assertEqual(runner.evaluate("verify", data, 0,
                          expected_properties={"h.assertion.1"}, expected_unwinds={"h.unwind.1"})[0], "failed")
+
+    def test_baseline_requires_census_and_named_contracts_with_both_unwinds(self):
+        harness = (runner.ROOT / "verification/harness.c").read_text()
+        contracts = {f"harness.assertion.{i}": name for i, name in
+                     enumerate(re.findall(r'^\s*"([^"]+)"\);$', harness, re.MULTILINE), 1)}
+        self.assertGreater(len(contracts), 10)
+        for bound in (8, 16):
+            config = dict(target="baseline", profile="tlv8", capacity=1, case="arbitrary", bound=bound)
+            unwinds = runner.recorded_unwind_properties(config)
+
+            def measure(argv, stdout, stderr, timeout):
+                if "--show-properties" in argv:
+                    data = [{"properties": [{"name": name} for name in manifest]}]
+                else:
+                    rows = [dict(property=name, description=label, status="SUCCESS")
+                            for name, label in observed.items()]
+                    rows += [dict(property=name, status="SUCCESS") for name in unwinds]
+                    data = [{"result": rows}, {"cProverStatus": "success"}]
+                stdout.write_text(json.dumps(data))
+                return dict(timeout=False, exitcode=0, wall_seconds=0.1, user_seconds=0,
+                            system_seconds=0, peak_rss_bytes=100)
+
+            partial = {k: v for k, v in contracts.items() if v != "success consumes exactly one encoded record"}
+            for manifest, observed, verdict in ((contracts, contracts, "passed"), (contracts, {}, "unresolved"),
+                                                 ({}, contracts, "unresolved"), (partial, partial, "unresolved"),
+                                                 (partial, contracts, "unresolved"),
+                                                 (dict(contracts, safety="safety check"), contracts, "unresolved")):
+                with self.subTest(bound=bound, manifest=len(manifest), observed=len(observed)), \
+                        tempfile.TemporaryDirectory() as directory, patch.object(runner, "ROOT", Path(directory)), \
+                        patch.object(runner, "source_inputs", return_value=[]), \
+                        patch.object(runner, "measure", side_effect=measure):
+                    run = runner.run_configuration("verify", config, cbmc="cbmc", timeout=1,
+                                                   destination=Path(directory))
+                    self.assertEqual(run["verdict"], verdict)
+                    self.assertEqual(run["property_manifest"]["argv"][-1], "--show-properties")
 
     def test_unwind_inventories_depend_on_the_measured_partition_and_source(self):
         config = self.config | dict(strategy="slice", bound=1, exact_length=1, query_slot=0)
@@ -433,10 +502,10 @@ class PartitionTests(unittest.TestCase):
     def test_zero_assumptions_require_explicit_complete_census_and_opt_in(self):
         data = [{"goals": [], "totalGoals": 0, "goalsCovered": 0}]
         self.assertEqual(runner.evaluate("assumptions", data, 0)[0], "unresolved")
-        self.assertEqual(runner.evaluate("assumptions", data, 0, allow_empty_assumptions=True)[0], "passed")
+        self.assertEqual(runner.evaluate("assumptions", data, 0, expected_assumption_sites=set())[0], "passed")
         for broken in ([], [{"goals": []}], [{"goals": [], "totalGoals": 1, "goalsCovered": 0}]):
             self.assertNotEqual(runner.evaluate("assumptions", broken, 0,
-                                allow_empty_assumptions=True)[0], "passed")
+                                expected_assumption_sites=set())[0], "passed")
 
     def test_static_manifest_requires_unique_nonempty_property_names(self):
         self.assertEqual(runner.static_property_names([{"properties": [{"name": "h.1"}]}]), {"h.1"})

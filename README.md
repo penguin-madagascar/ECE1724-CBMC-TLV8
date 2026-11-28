@@ -124,8 +124,11 @@ fallback, networking, and full protocol-state verification are outside scope.
 
 Small-input experiments leave every existing byte unconstrained. Large length
 boundaries are separate directed experiments with their assumptions recorded.
-Proof and coverage run separately; passing coverage does not establish safety.
-Every proof checks all emitted safety, contract, and unwinding assertions.
+Proof and coverage run separately. The baseline and upstream proof runners
+require the solver's results to cover the independently generated static
+property list and the applicable parser contracts. Assumption checks require
+both a before-goal and an after-goal for each expected source location in
+the selected configuration.
 For configurations with a recorded CBMC 6.11.0 loop inventory, the runner
 also requires each expected post-unrolling property ID. Missing IDs produce
 an unresolved verdict. In `required_unwind_properties`, an empty list means
@@ -140,6 +143,8 @@ with `--property`, `--target`, `--profile`, and `--output` selecting its case.
 Run `python3 scripts/replay_counterexample.py --help` for the complete interface;
 host-side JSON extraction requires Python 3.10+. Replaying the resulting ordinary
 case through `make replay` uses the actual sanitized library in the container.
+The native driver must exit successfully and print a single `MATCH` to stdout
+for the replay to pass.
 
 ## Upstream source and licensing
 

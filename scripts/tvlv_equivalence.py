@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Run the bounded short/long NS TvLV equivalence experiment in the Linux container."""
-from collections import Counter
 import hashlib
 import json
 import os
@@ -102,9 +101,17 @@ def check_result(run: dict, data: list, inventory: set[str]) -> None:
         return
 
     names = runner.cover_labels_at_source(data, HARNESS, "check_tvlv_pair") if mode == "cover" else {}
+    sites = None
+    if mode == "assumptions":
+        sites = runner.assumption_site_locations(HARNESS, {
+            "__CPROVER_assume(tag <= 6);": "symbolic_pair",
+            "__CPROVER_assume(length <= MAX_PAYLOAD);": "symbolic_pair",
+            "ALLOCATED(wire != NULL);": "check_form",
+        })
+        run["required_assumption_sites"] = sorted(sites)
     verdict, counts = runner.evaluate(mode, data, run["exitcode"], expected_properties=inventory,
                                       expected_unwinds=UNWINDS[run["entry"]],
-                                      expected_goals=set(names))
+                                      expected_goals=set(names), expected_assumption_sites=sites)
     run.update(verdict=verdict, status_counts=counts)
     if run["timeout"]:
         run["verdict"] = "unresolved"
@@ -127,12 +134,6 @@ def check_result(run: dict, data: list, inventory: set[str]) -> None:
     elif mode == "cover":
         run["named_goals"] = names
         if not runner.complete_cover_goals(data, names, COVER_LABELS, run["exitcode"]):
-            run["verdict"] = "unresolved"
-    else:
-        # evaluate() verified matching, reachable before/after pairs at every reported site.
-        goals = [goal for record in data for goal in record.get("goals", [])]
-        locations = Counter(goal["sourceLocation"]["function"] for goal in goals)
-        if locations != {"symbolic_pair": 4, "check_form": 2}:
             run["verdict"] = "unresolved"
 
 
