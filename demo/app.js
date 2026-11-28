@@ -202,11 +202,11 @@
     }
 
     function caseName(run) {
-        return { arbitrary: '任意字节', 'duplicate-smoke': '定向重复 Tag 42', tlv255: '定向 TLV255', tvlv127: '定向 TvLV127', tvlv128: '定向 TvLV128' }[run.case] || run.case;
+        return { arbitrary: '任意字节', 'duplicate-smoke': '定向重复', tlv255: '定向 TLV255', tvlv127: '定向 TvLV127', tvlv128: '定向 TvLV128' }[run.case] || run.case;
     }
 
     function runScope(run) {
-        return { tlv255: 'N=256/257', tvlv127: 'N=128/129', tvlv128: 'N=130/131' }[run.case] || `N≤${run.bound}`;
+        return TlvEvidence.directedScopes[run.case] || `N≤${run.bound}`;
     }
 
     function selectRun(run) {
