@@ -387,7 +387,8 @@ def recorded_unwind_properties(config: dict, source: Path = UPSTREAM) -> set[str
 
 
 def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
-                      destination: Path, source: Path = UPSTREAM) -> dict:
+                      destination: Path, source: Path = UPSTREAM, log_root: Path | None = None) -> dict:
+    log_root = log_root or ROOT
     validate_configuration(config)
     target = config["target"]
     options = {key: config[key] for key in ("strategy", "exact_length", "query_slot", "null_kind") if key in config}
@@ -425,8 +426,8 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
         remaining = timeout - run["wall_seconds"]
         manifest_log = log.with_suffix(".properties.json")
         manifest_argv = argv + ["--show-properties"]
-        manifest = {"argv": manifest_argv, "log": str(manifest_log.relative_to(ROOT)),
-                    "stderr": str(manifest_log.with_suffix(".stderr").relative_to(ROOT)),
+        manifest = {"argv": manifest_argv, "log": str(manifest_log.relative_to(log_root)),
+                    "stderr": str(manifest_log.with_suffix(".stderr").relative_to(log_root)),
                     "timeout_seconds": max(remaining, 0)}
         if remaining > 0:
             manifest.update(measure(manifest_argv, manifest_log, manifest_log.with_suffix(".stderr"), remaining))
@@ -486,7 +487,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
         verdict = "failed"
     if mode == "cover":
         run.update(named_goals=names, covered_names=covered_names, coverage_complete=coverage_complete)
-    run.update(verdict=verdict, status_counts=counts, log=str(log.relative_to(ROOT)))
+    run.update(verdict=verdict, status_counts=counts, log=str(log.relative_to(log_root)))
     return run
 
 

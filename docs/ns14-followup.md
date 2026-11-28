@@ -129,7 +129,10 @@ The default is one solver process. Set `--jobs 3` to run up to three jobs in
 separate processes; the index records the worker count, actual cgroup memory
 and swap limits, compiler and CBMC versions, command arguments, source and tool
 hashes, and the Git revision. Set `CBMC_IMAGE_ID` in the container to the image
-ID from Docker. Wall times depend on the chosen resources and concurrency.
+ID from Docker. Each new recording runs from a private copy of the verified
+project and generated inputs. Workers clear the GCC `CPATH` and
+`C_INCLUDE_PATH` overrides and use the container's standard system headers.
+Wall times depend on the chosen resources and concurrency.
 
 The recorder prints its directory under `results/ns14-audit/` and writes
 `index.json` as jobs finish. Completion requires 48 jobs and 64 raw reports:

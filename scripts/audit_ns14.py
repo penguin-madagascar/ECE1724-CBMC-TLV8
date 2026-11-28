@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import sys
 import tempfile
@@ -39,9 +40,9 @@ def job_name(mode, config):
     return f"{mode}/{config['bound']}-{config['null_kind'] or 'bytes'}"
 
 
-def normalize(argv):
+def normalize(argv, root=runner.ROOT):
     # The audit host may use a different project path and path separator.
-    return [arg.replace(str(runner.ROOT), "${PROJECT}").replace(os.sep, "/") for arg in argv]
+    return [arg.replace(str(root), "${PROJECT}").replace(os.sep, "/") for arg in argv]
 
 
 def normalized_command(mode, config):
@@ -54,6 +55,26 @@ def save(folder, index):
     tmp = folder / "index.tmp"
     tmp.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
     tmp.replace(folder / "index.json")
+
+
+def copy_inputs(snapshot, source_hashes, runner_hash):
+    # Copy only files validated against Git and the pinned external inventories.
+    # Hash the bytes being copied so a concurrent checkout edit cannot enter a job.
+    for name, digest in {**source_hashes, "scripts/run_cbmc.py": runner_hash}.items():
+        content = (runner.ROOT / name).read_bytes()
+        require(hashlib.sha256(content).hexdigest() == digest, f"Input changed before recording: {name}")
+        path = snapshot / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def run_snapshot_job(snapshot, folder, mode, config, timeout):
+    # The runner derives its source paths, include directories and cwd from __file__.
+    # Loading its verified copy also keeps quoted includes inside the private tree.
+    for variable in ("CPATH", "C_INCLUDE_PATH"):
+        os.environ.pop(variable, None)
+    run = runpy.run_path(str(snapshot / "scripts/run_cbmc.py"))["run_configuration"]
+    return run(mode, config, cbmc="cbmc", timeout=timeout, destination=folder / mode, log_root=folder)
 
 
 def acquire(folder, timeout, workers):
@@ -75,13 +96,22 @@ def acquire(folder, timeout, workers):
         "tool_sha256": tools, "jobs": {},
     }
     verify_provenance(index, runner.ROOT)
-    shutil.copyfile(runner.ROOT / HARNESS, folder / HARNESS.name)
+    with tempfile.TemporaryDirectory(prefix="ns14-inputs-") as temporary:
+        snapshot = Path(temporary).resolve()
+        copy_inputs(snapshot, index["source_hashes"], tools["run_cbmc.py"])
+        shutil.copyfile(snapshot / HARNESS, folder / HARNESS.name)
+        collect_jobs(folder, index, snapshot, workers, timeout)
+    require(all(sha256(p) == hashes[str(p)] for p in inputs), "Source changed during the study")
+    require(all(sha256(p) == tools[p.name] for p in TOOLS), "Runner changed during the study")
+
+
+def collect_jobs(folder, index, snapshot, workers, timeout):
+    hashes = {str(snapshot / name): digest for name, digest in index["source_hashes"].items()}
     save(folder, index)
     for mode in MODES:
         (folder / mode).mkdir()
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(runner.run_configuration, mode, config, cbmc="cbmc", timeout=timeout,
-                               destination=folder / mode): (mode, config)
+        futures = {pool.submit(run_snapshot_job, snapshot, folder, mode, config, timeout): (mode, config)
                    for config in reversed(CONFIGS) for mode in MODES}
         for future in as_completed(futures):
             mode, config = futures[future]
@@ -92,9 +122,9 @@ def acquire(folder, timeout, workers):
                 status = f"{len(run['covered_names'])}/{len(GOALS)} goals reached"
             print(f"{name}: {status} ({run['wall_seconds']:.2f}s)", flush=True)
             require(run["sha256"] == hashes, "Source changed during the study")
-            argv = normalize(run["argv"])
+            argv = normalize(run["argv"], snapshot)
             require(argv == normalized_command(mode, config), f"{name}: unexpected command")
-            log = runner.ROOT / run["log"]
+            log = folder / run["log"]
             job = {"argv": argv, "wall_seconds": run["wall_seconds"], "exitcode": run["exitcode"],
                    "timeout": run["timeout"], "raw": log.relative_to(folder).as_posix(),
                    "sha256": sha256(log)}
@@ -104,8 +134,6 @@ def acquire(folder, timeout, workers):
                            census_sha256=census.get("sha256"))
             index["jobs"][name] = job
             save(folder, index)
-    require(all(sha256(p) == hashes[str(p)] for p in inputs), "Source changed during the study")
-    require(all(sha256(p) == tools[p.name] for p in TOOLS), "Runner changed during the study")
 
 
 def read_report(path, expected):

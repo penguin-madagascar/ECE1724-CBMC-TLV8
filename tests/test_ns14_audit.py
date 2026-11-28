@@ -1,6 +1,7 @@
 """Check the portable NS14 evidence format with small synthetic CBMC reports."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -11,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import audit_ns14 as audit
 import run_cbmc as runner
+from ns14_provenance import PROJECT_INPUTS
 
 
 def write(path, data):
@@ -75,6 +77,54 @@ def make_bundle(folder):
             index["jobs"][audit.job_name(mode, config)] = job
     audit.save(folder, index)
     return index
+
+
+class RecorderInputTests(unittest.TestCase):
+    def test_jobs_use_only_verified_project_and_build_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            checkout, snapshot, results = (base / name for name in ("checkout", "snapshot", "results"))
+            names = (*PROJECT_INPUTS, "build/upstream/source/src/gsm/tlv_parser.c",
+                     "build/upstream/source/src/gb/gprs_ns2.c", "build/upstream/normal/config.h",
+                     "build/upstream/source/include/osmocom/gsm/tlv.h")
+            for name in (*names, "scripts/run_cbmc.py"):
+                dest = checkout / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                original = runner.ROOT / name
+                dest.write_bytes(original.read_bytes() if not name.startswith("build/") else b"/* fixture */\n")
+            for shadow in ("include/osmocom/gsm/tlv.h", "verification/study.h", "src/study.h",
+                           "build/upstream/normal/osmocom/gsm/tlv.h"):
+                dest = checkout / shadow
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text("/* unlisted */\n")
+            hashes = {name: audit.sha256(checkout / name) for name in names}
+            runner_hash = audit.sha256(checkout / "scripts/run_cbmc.py")
+            with patch.object(runner, "ROOT", checkout):
+                audit.copy_inputs(snapshot, hashes, runner_hash)
+                (checkout / "include/study.h").write_text("/* changed after initial hash */\n")
+                with self.assertRaisesRegex(ValueError, "Input changed"):
+                    audit.copy_inputs(base / "next-snapshot", hashes, runner_hash)
+            self.assertEqual({str(p.relative_to(snapshot)) for p in snapshot.rglob("*") if p.is_file()},
+                             {*names, "scripts/run_cbmc.py"})
+
+            # Observe the actual runner invocation and result path without a solver.
+            (results / "assumptions").mkdir(parents=True)
+            cbmc = base / "cbmc"
+            cbmc.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "${CPATH-unset}" "${C_INCLUDE_PATH-unset}" "$@" >&2\n'
+                            'echo "[]"\n')
+            cbmc.chmod(0o755)
+            env = {"PATH": str(base) + os.pathsep + os.environ["PATH"],
+                   "CPATH": str(checkout / "include"), "C_INCLUDE_PATH": str(checkout / "src")}
+            config = audit.CONFIGS[-1]
+            with patch.dict(os.environ, env):
+                job = audit.run_snapshot_job(snapshot, results, "assumptions", config, 10)
+            log = results / job["log"]
+            invocation = log.with_suffix(".stderr").read_text().splitlines()
+            self.assertEqual(invocation[:3], [str(snapshot), "unset", "unset"])
+            self.assertEqual(audit.normalize(invocation[3:], snapshot),
+                             audit.normalized_command("assumptions", config)[1:])
+            self.assertEqual(job["sha256"], {str(snapshot / name): digest for name, digest in hashes.items()})
+            self.assertEqual(log.read_text().strip(), "[]")
 
 
 class AuditTests(unittest.TestCase):
