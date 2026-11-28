@@ -1,4 +1,5 @@
 """Check the portable NS14 evidence format with small synthetic CBMC reports."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -80,6 +81,28 @@ def make_bundle(folder):
 
 
 class RecorderInputTests(unittest.TestCase):
+    def test_index_preserves_the_measurements_returned_for_each_job(self):
+        config = audit.CONFIGS[0]
+        metrics = {"wall_seconds": 1.75, "user_seconds": 1.25,
+                   "system_seconds": 0.125, "peak_rss_bytes": 98304}
+
+        def execute(snapshot, folder, mode, config, timeout):
+            log = Path(mode) / "raw.json"
+            write(folder / log, [])
+            return {**metrics, "argv": audit.normalized_command(mode, config), "log": str(log),
+                    "sha256": {}, "exitcode": 0, "timeout": False, "verdict": "unresolved",
+                    "coverage_complete": False}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(audit, "CONFIGS", [config]), \
+                patch.object(audit, "ProcessPoolExecutor", ThreadPoolExecutor), \
+                patch.object(audit, "run_snapshot_job", execute):
+            folder = Path(tmp)
+            audit.collect_jobs(folder, {"source_hashes": {}, "jobs": {}}, runner.ROOT, 1, 30)
+            jobs = json.loads((folder / "index.json").read_bytes())["jobs"]
+        for mode in audit.MODES:
+            recorded = jobs[audit.job_name(mode, config)]
+            self.assertEqual({key: recorded[key] for key in metrics}, metrics)
+
     def test_jobs_use_only_verified_project_and_build_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary).resolve()

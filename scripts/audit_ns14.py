@@ -125,7 +125,9 @@ def collect_jobs(folder, index, snapshot, workers, timeout):
             argv = normalize(run["argv"], snapshot)
             require(argv == normalized_command(mode, config), f"{name}: unexpected command")
             log = folder / run["log"]
-            job = {"argv": argv, "wall_seconds": run["wall_seconds"], "exitcode": run["exitcode"],
+            job = {"argv": argv, "wall_seconds": run["wall_seconds"],
+                   "user_seconds": run["user_seconds"], "system_seconds": run["system_seconds"],
+                   "peak_rss_bytes": run["peak_rss_bytes"], "exitcode": run["exitcode"],
                    "timeout": run["timeout"], "raw": log.relative_to(folder).as_posix(),
                    "sha256": sha256(log)}
             if mode == "verify" and "property_manifest" in run:

@@ -132,7 +132,12 @@ hashes, and the Git revision. Set `CBMC_IMAGE_ID` in the container to the image
 ID from Docker. Each new recording runs from a private copy of the verified
 project and generated inputs. Workers clear the GCC `CPATH` and
 `C_INCLUDE_PATH` overrides and use the container's standard system headers.
-Wall times depend on the chosen resources and concurrency.
+Each new job entry records elapsed seconds (`wall_seconds`), user and system
+CPU seconds (`user_seconds`, `system_seconds`), and peak resident memory in
+bytes (`peak_rss_bytes`). A proof job includes the static property census.
+Its times sum the two invocations and its peak RSS is the larger of their
+peaks. Each value describes one job even when workers run concurrently.
+Older indexes contain elapsed time only.
 
 The recorder prints its directory under `results/ns14-audit/` and writes
 `index.json` as jobs finish. Completion requires 48 jobs and 64 raw reports:
