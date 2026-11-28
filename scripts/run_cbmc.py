@@ -63,9 +63,12 @@ def evaluate(mode: str, data: list, exitcode: int, *, expected_goals: set | None
         if mode == "assumptions":
             success = success and complete_assumption_goals(data, expected_assumption_sites)
         if mode == "cover":
-            identifiers = {item.get("goal") for item in entries}
-            success = success and identifiers == (expected_goals if expected_goals is not None else {
-                f"harness.coverage.{index}" for index in range(1, len(GOALS) + 1)})
+            if expected_goals is None:
+                names = observed_cover_names(data, "baseline")
+                if not complete_cover_goals(data, names, set(GOALS), exitcode):
+                    return "unresolved", counts
+                expected_goals = set(names)
+            success = success and set(identifiers) == expected_goals
     if exitcode == 0 and success and (entries or mode == "assumptions"):
         verdict = "passed"
     elif any(item.get("status") in ("FAILURE", "failed") for item in entries) or exitcode == 10:
@@ -441,7 +444,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
         manifest["property_count"] = len(expected_properties) if expected_properties is not None else None
         run["property_manifest"] = manifest
     counts = {}
-    names = None
+    names = {}
     covered_names = []
     coverage_complete = False
     if run["timeout"]:
@@ -453,7 +456,7 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
             verdict = "unresolved"
         else:
             goals = None
-            if mode == "cover" and target != "baseline":
+            if mode == "cover":
                 names = observed_cover_names(data, target)
                 expected = cover_goal_names(target, config["profile"], config["capacity"], config["case"])
                 goals = set(names)
@@ -475,20 +478,19 @@ def run_configuration(mode: str, config: dict, *, cbmc: str, timeout: float,
                     complete = complete_upstream_properties(data, config)
                 if not complete:
                     verdict = "unresolved"
-            if mode == "cover" and target != "baseline" and not coverage_complete:
+            if mode == "cover" and not coverage_complete:
                 verdict = "unresolved"
     if proof_failed:
         verdict = "failed"
-    if mode == "cover" and target != "baseline":
-        run.update(covered_names=covered_names, coverage_complete=coverage_complete)
     if mode == "cover":
-        run["named_goals"] = ({f"harness.coverage.{i}": name for i, name in enumerate(GOALS, 1)}
-                              if target == "baseline" else names or {})
+        run.update(named_goals=names, covered_names=covered_names, coverage_complete=coverage_complete)
     run.update(verdict=verdict, status_counts=counts, log=str(log.relative_to(ROOT)))
     return run
 
 
 def observed_cover_names(data: list, target: str) -> dict[str, str]:
+    if target == "baseline":
+        return cover_labels_at_source(data, ROOT / "verification/harness.c", "harness")
     function = "harness_one" if target == "osmo-one" else "harness_sequence"
     return cover_labels_at_source(data, ROOT / "verification/upstream_harness.c", function)
 
@@ -610,6 +612,8 @@ def complete_cover_goals(data: list, names: dict, expected: set, exitcode: int) 
 
 
 def cover_goal_names(target: str, profile: str, capacity: int, case: str) -> set[str]:
+    if target == "baseline":
+        return set(GOALS)
     function = "harness_one" if target == "osmo-one" else "harness_sequence"
     if target == "osmo-one":
         labels = ["call", "return", "success"]

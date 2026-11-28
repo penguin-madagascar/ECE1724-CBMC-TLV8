@@ -25,13 +25,12 @@ class VerdictTests(unittest.TestCase):
             {"property": "harness.assertion.1", "status": "SUCCESS"},
             {"property": "harness.unwind.0", "status": "SUCCESS"}]},
             {"cProverStatus": "success"}]
-        self.cover = [{"goals": [{"goal": f"harness.coverage.{index}", "description": "condition",
-                                   "status": "satisfied"}
-                                  for index, name in enumerate((
-            "cover_parser_call", "cover_normal_return", "cover_empty_null",
-            "cover_empty_nonnull", "cover_truncated_header", "cover_truncated_value",
-            "cover_success_zero_length", "cover_success_nonzero_length",
-            "cover_success_trailing_data"), 1)]}]
+        lines = (runner.ROOT / "verification/harness.c").read_text().splitlines()
+        goals = [{"goal": f"harness.coverage.{i}", "status": "satisfied",
+                  "sourceLocation": {"function": "harness", "file": "verification/harness.c",
+                                     "line": str(lines.index(name + ":") + 2)}}
+                 for i, name in enumerate(reversed(runner.GOALS), 1)]
+        self.cover = [{"goals": goals, "goalsCovered": len(goals), "totalGoals": len(goals)}]
 
     def verdict(self, mode, data, exitcode=0):
         return runner.evaluate(mode, data, exitcode, expected_properties={"harness.assertion.1"},
@@ -69,9 +68,31 @@ class VerdictTests(unittest.TestCase):
 
     def test_valid_cover(self):
         self.assertEqual(self.verdict("cover", self.cover), "passed")
+        self.assertEqual(runner.observed_cover_names(self.cover, "baseline")["harness.coverage.1"],
+                         "cover_success_trailing_data")
+
+    def test_baseline_cover_rejects_inconsistent_counts_and_unknown_locations(self):
+        config = dict(target="baseline", profile="tlv8", capacity=1, case="arbitrary", bound=8)
+        for counts in ({"totalGoals": 100, "goalsCovered": 0}, {"goalsCovered": None}):
+            data = [self.cover[0] | counts]
+            self.assertEqual(self.verdict("cover", data), "unresolved")
+
+            def measure(argv, stdout, stderr, timeout):
+                stdout.write_text(json.dumps(data))
+                return {"timeout": False, "exitcode": 0}
+
+            with tempfile.TemporaryDirectory() as directory, patch.object(runner, "ROOT", Path(directory)), \
+                    patch.object(runner, "measure", measure), patch.object(runner, "source_inputs", return_value=[]):
+                (Path(directory) / "verification").symlink_to(SCRIPT.parents[1] / "verification")
+                run = runner.run_configuration("cover", config, cbmc="cbmc", timeout=1, destination=Path(directory))
+            self.assertEqual(run["verdict"], "unresolved")
+            self.assertFalse(run["coverage_complete"])
+        self.cover[0]["goals"][0].pop("sourceLocation")
+        self.assertEqual(self.verdict("cover", self.cover), "unresolved")
 
     def test_unreachable_cover_even_with_exit_zero(self):
         self.cover[0]["goals"][0]["status"] = "failed"
+        self.cover[0]["goalsCovered"] -= 1
         self.assertEqual(self.verdict("cover", self.cover), "failed")
 
     def test_empty_and_missing_named_goals(self):
@@ -80,7 +101,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_nonzero_exit_overrides_success(self):
         self.assertEqual(self.verdict("verify", self.safety, 10), "failed")
-        self.assertEqual(self.verdict("cover", self.cover, 10), "failed")
+        self.assertEqual(self.verdict("cover", self.cover, 10), "unresolved")
 
     def test_assumptions_require_all_returned_goals(self):
         data = json.loads((runner.ROOT / "tests/cases/cbmc/assumptions-one-tlv8.json").read_text())
