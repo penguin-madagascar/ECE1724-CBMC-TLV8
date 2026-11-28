@@ -28,7 +28,7 @@ STUDY_CFLAGS = -std=gnu11 -Wall -Wextra -g -O1 -fno-omit-frame-pointer \
 	-ffunction-sections -fdata-sections -fvisibility=hidden -Iinclude
 NORMAL_FLAGS = $(shell PKG_CONFIG_PATH="$(OSMO_PREFIX)/lib/pkgconfig" pkg-config --cflags --libs libosmogsm libosmocore 2>/dev/null)
 SANITIZED_FLAGS = $(shell PKG_CONFIG_PATH="$(OSMO_SANITIZED_PREFIX)/lib/pkgconfig" pkg-config --cflags --libs libosmogsm libosmocore 2>/dev/null)
-DOCKER_RUN = docker run --rm --platform linux/arm64 --memory=$(MEMORY) --memory-swap=$(MEMORY) \
+DOCKER_RUN = docker run --rm --platform linux/arm64 --memory="$(MEMORY)" --memory-swap="$(MEMORY)" \
 	--mount type=bind,source="$(CURDIR)",target=/workspace,readonly \
 	--mount type=bind,source="$(CURDIR)/build",target=/workspace/build \
 	--mount type=bind,source="$(CURDIR)/results",target=/workspace/results \
@@ -174,13 +174,13 @@ evaluate-week2: image
 		make evaluate-week2-container CBMC="$(CBMC)"
 
 evaluate-week3-container: upstream test-upstream
-	$(PYTHON) scripts/run_week3.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(WEEK3_MAX_BOUND)"
+	$(PYTHON) scripts/run_week3.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(WEEK3_MAX_BOUND)" --memory-bytes "$(WEEK3_MEMORY)"
 
 evaluate-week3: MEMORY = $(WEEK3_MEMORY)
 evaluate-week3: TIMEOUT = $(WEEK3_TIMEOUT)
 evaluate-week3: image
 	mkdir -p build results
-	$(DOCKER_RUN) make evaluate-week3-container TIMEOUT=$(TIMEOUT) WEEK3_MAX_BOUND=$(WEEK3_MAX_BOUND) CBMC="$(CBMC)"
+	$(DOCKER_RUN) make evaluate-week3-container TIMEOUT=$(TIMEOUT) WEEK3_MAX_BOUND=$(WEEK3_MAX_BOUND) WEEK3_MEMORY="$(MEMORY)" CBMC="$(CBMC)"
 
 reproduce-week4-sequence: MEMORY = 8g
 reproduce-week4-sequence: image

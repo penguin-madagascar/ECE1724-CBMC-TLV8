@@ -3,6 +3,9 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import shlex
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -73,12 +76,31 @@ class Week3Tests(unittest.TestCase):
         limit = 8 * 1024 ** 3
         self.assertIsNone(week3.preflight("Linux", "aarch64", limit, limit, 0))
         self.assertIsNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2, 0))
+        self.assertIsNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2 + 1, 0, page_size=4096))
+        self.assertIsNotNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2 + 4096, 0, page_size=4096))
         for actual, requested, swap in ((2 * limit, limit, 0), (limit, 2 * limit, 0),
                                         (limit, 0, 0), (None, limit, 0),
                                         (limit // 2, limit, 0), (limit, limit, None),
                                         (limit, limit, 1)):
             self.assertIsNotNone(week3.preflight("Linux", "aarch64", actual, requested, swap))
         self.assertIsNotNone(week3.preflight("Darwin", "arm64", limit, limit, 0))
+
+    @unittest.skipUnless(shutil.which("make"), "requires make")
+    def test_make_passes_the_docker_budget_to_the_week3_runner(self):
+        for value in ("7g", "7168m", "7GiB", "7516192768", "7.0 GiB", "7e0g", "7.5g"):
+            with self.subTest(value=value):
+                outer = subprocess.check_output(
+                    ["make", "-ns", "-o", "image", "evaluate-week3", f"WEEK3_MEMORY={value}"],
+                    cwd=ROOT, text=True)
+                docker = shlex.split(outer.splitlines()[-1])
+                budget = next(arg.split("=", 1)[1] for arg in docker if arg.startswith("--memory="))
+                inner = subprocess.check_output(
+                    ["make", "-ns", "-o", "upstream", "-o", "test-upstream",
+                     *docker[docker.index("evaluate-week3-container"):]], cwd=ROOT, text=True)
+                argv = shlex.split(inner.splitlines()[-1])
+                self.assertEqual(argv[argv.index("--memory-bytes") + 1], budget)
+                self.assertEqual(week3.memory_bytes(budget),
+                                 int(7.5 * 1024 ** 3) if value == "7.5g" else 7 * 1024 ** 3)
 
     def test_failed_pilot_stops_without_fallback(self):
         calls = []

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -234,14 +235,26 @@ def run_suite(destination: Path, *, cbmc: str = "cbmc", timeout: float = 600,
     return summary
 
 
+def memory_bytes(value: str) -> int:
+    """Convert a Docker memory limit to the bytes reported by cgroup v2."""
+    suffix = re.search(r"([kmgtp](?:i?b)?|b)$", value.lower())
+    number = value[:suffix.start()] if suffix else value
+    power = "bkmgtp".index(suffix[1][0]) if suffix else 0
+    try:
+        return int(float(number) * 1024 ** power)
+    except (ValueError, OverflowError) as exc:
+        raise argparse.ArgumentTypeError("expected a byte count or Docker memory size such as 7g") from exc
+
+
 def preflight(system: str, arch: str, actual_memory: int | None,
-              requested_memory: int, swap: int | None) -> str | None:
+              requested_memory: int, swap: int | None, *, page_size: int = 1) -> str | None:
     if system != "Linux" or arch not in ("aarch64", "arm64"):
         return "Week 3 requires the Linux arm64 container"
     if not 0 < requested_memory <= 8 * 1024 ** 3:
         return "requested memory budget must be positive and at most 8 GiB"
-    if actual_memory != requested_memory:
-        return "actual finite cgroup memory limit must equal the requested budget"
+    # Linux stores the cap in whole pages, rounding down a non-aligned request.
+    if not actual_memory or actual_memory != requested_memory - requested_memory % page_size:
+        return "actual finite cgroup memory limit must equal the requested budget in whole pages"
     if swap != 0:
         return "cgroup swap limit must be zero"
     return None
@@ -253,7 +266,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--max-bound", type=int, choices=(4, 6, 8, 16), default=16)
     parser.add_argument("--source", type=Path, default=runner.UPSTREAM)
-    parser.add_argument("--memory-bytes", type=int, default=8 * 1024 ** 3)
+    parser.add_argument("--memory-bytes", type=memory_bytes, default=8 * 1024 ** 3)
     args = parser.parse_args()
     if not 0 < args.timeout < float("inf"):
         parser.error("timeout must be positive finite seconds")
@@ -263,13 +276,14 @@ def main() -> int:
     memory_events_file = Path("/sys/fs/cgroup/memory.events")
     swap_file = Path("/sys/fs/cgroup/memory.swap.max")
     swap = swap_file.read_text().strip() if swap_file.exists() else "max"
+    page_size = os.sysconf("SC_PAGE_SIZE") if platform.system() == "Linux" else 1
     metadata = {"schema": 1, "python": sys.version, "os": platform.platform(),
                 "memory_events_start": memory_events_file.read_text() if memory_events_file.exists() else None,
                 "arch": platform.machine(), "timeout_seconds": args.timeout,
                 "requested_memory_bytes": args.memory_bytes,
                 "container_memory_limit_bytes": int(memory) if memory.isdigit() else None,
                 "container_swap_limit_bytes": int(swap) if swap.isdigit() else None,
-                "physical_memory_bytes": (os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+                "physical_memory_bytes": (page_size * os.sysconf("SC_PHYS_PAGES")
                                           if platform.system() == "Linux" else None),
                 "git_head": runner.output(["git", "rev-parse", "HEAD"]),
                 "git_dirty": bool(runner.output(["git", "status", "--porcelain"])),
@@ -282,7 +296,7 @@ def main() -> int:
                                              runner.ROOT / "scripts/replay_counterexample.py")}}
     error = preflight(platform.system(), platform.machine(),
                       metadata["container_memory_limit_bytes"], args.memory_bytes,
-                      metadata["container_swap_limit_bytes"])
+                      metadata["container_swap_limit_bytes"], page_size=page_size)
     metadata["preflight_error"] = error
     (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     if error:
