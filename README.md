@@ -1,160 +1,117 @@
-# Osmocom TLV Parser Verification with CBMC
+# Memory Safety and Format Conformance in Osmocom TLV Parsing
 
-ECE1724H final project: **Memory Safety and Format Conformance: A CBMC
-Study of Multi-Record Binary Parsing**.
+This project uses the C Bounded Model Checker (CBMC) to verify the
+type-length-value (TLV) parser in libosmocore 1.14.2.
+An independent C model predicts the return value, payload length
+and payload position from the input bytes. The verification harness compares those
+predictions with the original parser for single records and for sequences with
+repeated tags. The two profiles are uniform TLV8 and Osmocom's NS IPv4
+definition table. [Final project report (PDF)](docs/final-project-report.pdf) · [Encoding rules and proof obligations](docs/encoding-proof-map.md)
 
-The main subject is the existing libosmocore 1.14.2 TLV parser, pinned to
-commit `73fed749b1e0ccb8f55226adab0f023561e51ed3`. The study checks the original
-single-record and sequence APIs against independent encoding rules, using both
-uniform TLV8 and Osmocom's real NS IPv4 configuration. The small self-authored
-TLV8 parser remains an independently runnable baseline.
+## What the proofs establish
 
-## Interactive local demo
+On success, `tlv_parse_one` returns the number of bytes consumed by one record
+and may leave a suffix for the caller. A successful sequence call to `tlv_parse2`
+returns the total number of records and retains the first *K* occurrences of
+each tag. Later occurrences still count. The harness checks error returns, decoded fields,
+retained pointers, input preservation, and memory and arithmetic safety on the
+selected paths. The study covers record decoding with caller-supplied storage
+and both initial LV prefixes disabled. [API contract and assumptions](docs/upstream-contract.md)
 
-Open [demo/index.html](demo/index.html) directly in a browser; it works offline
-without installation. Alternatively, run `make demo` and visit
-`http://127.0.0.1:8080` (`make demo DEMO_PORT=8081` changes the port).
+The single-record proofs cover every input of 0–16 bytes in both profiles. For
+arbitrary sequences, the table gives the largest measured input length for which
+proof, coverage and assumption checks are all complete. Each entry includes
+every shorter length. The four sequence domains through 16 bytes remain
+unresolved. [Sequence measurements](docs/week3-summary.md) · [TLV8 nine-byte evidence](docs/tlv8-k2-coverage-followup.md) · [NS IPv4 fourteen-byte evidence](docs/ns14-followup.md)
 
-The page visualizes TLV8 and NS IPv4 records, single-record versus sequence
-behavior, truncation, and per-tag K=1/2 retention. Its JavaScript teaching model
-explains the format contract; it does not execute the upstream C library or
-CBMC. The independent experiment section contains 12 source-attributed snapshots
-from the [measured report](docs/osmocom-results.md), including unresolved results
-and the full matrix totals. It does not measure the editable input. No external
-scripts, fonts, or network requests are needed. `make test-demo` runs the model's
-contract tests using Node.js, which is optional for the existing C/Python checks.
+| Sequence profile | *K* = 1 | *K* = 2 |
+| --- | ---: | ---: |
+| TLV8 | 11 bytes | 9 bytes |
+| NS IPv4 | 14 bytes | 7 bytes |
+
+Directed proofs check one-byte-short and exact-fit TLV8 records with 255-byte
+payloads, NS variable-length records (TvLV) around the 127/128-byte length-field
+transition, and a 128-byte TvLV followed by a TV record. A separate paired proof
+checks that short and long TvLV encodings of the same payload agree for every
+length from 0 to 127. [TLV255 boundary](docs/week2-summary.md) · [TvLV and TV boundary](docs/tvlv128-boundary.md) · [Short/long equivalence](docs/tvlv-equivalence.md)
 
 ## Run the checks
 
-Docker is the only host dependency for the containerized upstream study. The pinned Ubuntu
-24.04 ARM64 image installs CBMC 6.11.0 and the upstream build tools. On Apple
-Silicon it runs natively. Initial execution downloads the verified toolchain and
-complete upstream source, then builds ordinary and ASan/UBSan library prefixes:
+The main checks require Make and a Docker installation that can run Linux ARM64
+containers. Run this command from the repository root.
 
 ```sh
 make check
 ```
 
-`make check` runs native regressions, Python tooling tests, and bounded proof
-smoke checks. `make evaluate` runs the original parser's proof, coverage, and
-assumption matrix. Each CBMC configuration has a 120-second limit; override it
-with `make evaluate TIMEOUT=240`. A timeout is reported as **unresolved** and
-causes the evaluation command to exit nonzero. The remaining configurations are
-still attempted. A formal counterexample must be replayed and classified
-against the chosen contract before treating it as an upstream defect.
+The first run downloads the pinned Ubuntu 24.04 base image, CBMC 6.11.0 and the
+upstream source, then builds ordinary and ASan/UBSan libraries. The target runs
+native regressions, Python tests, and three bounded proofs. Docker mounts the
+checkout read-only except for `build/` and `results/`. `make clean` removes the
+build cache and keeps experimental results. [Toolchain and source pins](config/upstream.lock.json)
 
-Containers have a 4 GiB memory limit with no additional swap; override it with
-`MEMORY=8g` when reproducing a larger-resource experiment. Process termination
-or incomplete output remains unresolved, and the actual limit is recorded.
+| Command | Experiment |
+| --- | --- |
+| `make image` | Build the Linux ARM64 toolchain image. |
+| `make evaluate` | Run proof, coverage and assumption checks for the original parser matrix. |
+| `make evaluate-week2` | Check the complete 257-byte TLV255 record and its 256-byte truncation. |
+| `make evaluate-week3` | Verify arbitrary sequences across both profiles and capacities, partitioning by length and queried slot if needed. |
+| `make reproduce-week4-sequence` | Reproduce the NS IPv4 sequence run at *K* = 1 through eight bytes. |
+| `make test-tvlv-equivalence` and `make verify-tvlv-equivalence` | Run the native paired-encoding sweep and the CBMC equivalence proofs. |
+| `make replay CASE=tests/cases/tlv8-tag252.json` | Run a concrete regression fixture against the sanitized upstream library. |
 
-```sh
-make image                      # Build the pinned ARM64 toolchain image
-make evaluate                   # Original-parser measured study
-make evaluate-week2             # Single-record TLV255 boundary: 8 GiB, 600 seconds per job
-make evaluate-week3             # Sequence study: 8 GiB, 600 seconds per job
-make reproduce-week4-sequence   # NS IPv4 sequence, K=1, N<=8: proof, coverage and assumptions
-make replay CASE=path/to/case.json
-```
+The default matrix uses a 4 GiB memory cap, zero additional swap and 120 seconds
+per configuration. For a different budget, use `make evaluate MEMORY=8g TIMEOUT=240`.
+The TLV255 and arbitrary-sequence studies default to 8 GiB and 600 seconds per job.
+`WEEK3_MEMORY`, `WEEK3_TIMEOUT` and `WEEK3_MAX_BOUND` configure the sequence study.
+For example, `make evaluate-week3 WEEK3_MAX_BOUND=6` requests verification through six bytes
+after the eight-byte strategy pilots. A timeout leaves the outcome unresolved
+and makes the evaluation command exit nonzero. [Matrix results](docs/osmocom-results.md) · [Reproduction details](docs/week4-reproduction.md)
 
-`make evaluate-week2` checks one TLV8 record whose length byte is 255. It runs
-proof, coverage and assumption checks on the complete 257-byte record and the
-256-byte truncation together. A resource-limited check can retry those two
-input lengths separately. Both runs keep the tag and payload bytes arbitrary.
-The runner writes its measurements to a new directory under `results/week2/`.
+The host-side command `make test-defect-detection` requires Python 3.10+ and
+a C compiler. It exercises the pinned parser with native tests, including guard
+pages, comparison with the reference model and 15 negative controls that alter an
+observation after parsing. The self-authored C11 TLV8 baseline runs separately
+with `make check-baseline` on macOS with Clang, Python 3.10+ and CBMC installed.
+[Native tests](docs/defect-detection-evaluation.md) · [Baseline contract](docs/format.md)
 
-The [Week 3 plan](docs/week3-plan.md) adds a separate sequence study. It compares
-the original verification settings with formula slicing and array-representation
-settings, then partitions unresolved domains by exact input length and queried
-occurrence slot. Every partition retains arbitrary input bytes and query tags.
-All required lengths and slots must pass before the combined domain is proven.
-Empty NULL and non-NULL objects are separate partitions. The study starts with
-N=8 and aims for N=16; a smaller proven prefix is reported explicitly.
+## Audit the evidence
 
-`make evaluate-week3 WEEK3_MAX_BOUND=6` limits expansion to N=6 while retaining
-the N=8 strategy pilots. `WEEK3_TIMEOUT` changes the per-job budget from
-600 seconds; proof and its static property census share this budget. Week 3 runs
-serially with an 8 GiB cgroup limit and no additional swap. Its manifest, progress, raw output and metadata are stored in a new ignored
-`results/week3/` directory. An unresolved result causes a nonzero exit status;
-a formal failure stops the study for investigation and ordinary replay. The
-existing `make check` and `make evaluate` defaults stay at 4 GiB/120 seconds.
-
-The host checkout is mounted read-only in the container, except for ignored
-`build/` and `results/` directories. Source archives and installed libraries stay
-under `build/upstream/`; no host package manager or system library installation
-is needed. Native tests link the corresponding real ordinary or sanitized
-library. CBMC reads the full original source files and generated headers;
-native shared objects are not substitutes for source verification.
-
-The original macOS baseline remains available with Clang, Python 3.10+, Make and
-CBMC installed on the host:
+A full Git clone, Git and Python 3.10+ suffice to check the bundled NS IPv4
+*K* = 1 measurement offline.
 
 ```sh
-make check-baseline
+python3 scripts/audit_ns14.py check
 ```
 
-To run the native parser contract tests with Python 3.10+ and a C compiler, use
-`make test-defect-detection`. It builds the pinned parser on the host and
-records the controls, fixture counts and guard-page results for that run.
-See [Native defect-detection tests](docs/defect-detection-evaluation.md).
+The audit checks the input provenance, digests and 64 raw reports. The 16
+partitions cover every positive input length through 14 and both representations
+of empty input. Together they reach all 15 coverage goals. Exactly 14 bytes
+reaches 13 of them because the two empty-input goals require length zero.
+[Evidence archive and reproduction instructions](docs/ns14-followup.md)
 
-`make clean` removes build products and dependency caches, while preserving
-experimental results. The image can be reused after cleaning.
+New NS14 recordings include user and system CPU time in seconds and peak
+resident memory in bytes for each job, alongside elapsed wall time.
 
-## Contracts and evidence
+CBMC proof runs check the static property list, applicable output contracts and
+recorded loop-unwinding properties. Coverage and assumption reachability run
+separately. Experiments write commands, versions, input hashes and measurements
+under `results/`. Use `python3 scripts/replay_counterexample.py --help` for trace
+extraction options. [Verification harness](verification/upstream_harness.c) · [Independent reference model](verification/reference.c)
 
-- [Encoding rules, reference model, CBMC assertions and measured bounds](docs/encoding-proof-map.md)
-- [NS TvLV short/long equivalence for every payload of length 0–127](docs/tvlv-equivalence.md)
-- [128-byte NS TvLV followed by TV, at exact fit and one byte short](docs/tvlv128-boundary.md)
-- [NS IPv4 K=1 proof, coverage and assumption checks for every input through 14 bytes](docs/ns14-followup.md)
-- [TLV8 K=2 follow-up covering all checks through nine bytes](docs/tlv8-k2-coverage-followup.md)
-- [Week 4 reproduction of the TLV255 boundary and NS IPv4 sequence results](docs/week4-reproduction.md)
-- [Week 3 sequence verification results and limits](docs/week3-summary.md)
-- [Week 2 single-record results and the TLV255 boundary](docs/week2-summary.md)
-- [Measured original-parser results and unresolved limits](docs/osmocom-results.md)
-- [Upstream encoding, API contracts, and verification scope](docs/upstream-contract.md)
-- [Implementation plan and acceptance](docs/implementation-plan.md)
-- [Week 1 baseline format and independent reference relation](docs/format.md)
-- [Historical Week 1 results and limits](docs/week1-summary.md)
+## Explore the decoder
 
-To audit the bundled NS IPv4 K=1 results from a full clone, run
-`python3 scripts/audit_ns14.py check` with Python 3.10+. It reads the raw CBMC
-reports offline and verifies them against the recorded revision and checksums.
+Open the offline demo to edit input bytes, compare single-record and sequence
+behavior, and inspect which occurrences fit in one or two slots. The interactive
+decoder uses a JavaScript model. The evidence panel displays 12 selected
+measurements from the 63-job CBMC matrix. To serve the demo locally, run
+`make demo` and open `http://127.0.0.1:8080`. `DEMO_PORT` selects another port,
+and `make test-demo` runs the model tests with Node.js. [Open the demo](demo/index.html) · [Source of displayed measurements](docs/osmocom-results.md)
 
-The main profiles cover ordinary TLV8 and the real NS IPv4 table's TvLV, TV,
-and fixed-size encodings. Sequence output is a zero-copy table indexed by tag:
-the first K occurrences are retained, further occurrences are parsed and dropped,
-and the successful return value counts all records. Initial LV prefixes, IPv6
-fallback, networking, and full protocol-state verification are outside scope.
+## Upstream source and license
 
-Small-input experiments leave every existing byte unconstrained. Large length
-boundaries are separate directed experiments with their assumptions recorded.
-Proof and coverage run separately. The baseline and upstream proof runners
-require the solver's results to cover the independently generated static
-property list and the applicable parser contracts. Assumption checks require
-both a before-goal and an after-goal for each expected source location in
-the selected configuration.
-For configurations with a recorded CBMC 6.11.0 loop inventory, the runner
-also requires each expected post-unrolling property ID. Missing IDs produce
-an unresolved verdict. In `required_unwind_properties`, an empty list means
-the recorded run needed no dynamic unwinding assertions. A `null` value means
-the configuration has no recorded inventory.
-Results record source hashes, upstream revision, model, bounds, tool versions,
-commands, runtime, CPU use, and peak memory in unique run directories. Linux
-measurements and the historical macOS measurements are reported separately.
-
-The replay script also supports `--extract` for a recorded failed CBMC trace,
-with `--property`, `--target`, `--profile`, and `--output` selecting its case.
-Run `python3 scripts/replay_counterexample.py --help` for the complete interface;
-host-side JSON extraction requires Python 3.10+. Replaying the resulting ordinary
-case through `make replay` uses the actual sanitized library in the container.
-The native driver must exit successfully and print a single `MATCH` to stdout
-for the replay to pass.
-
-## Upstream source and licensing
-
-The complete [libosmocore source](https://github.com/osmocom/libosmocore/tree/73fed749b1e0ccb8f55226adab0f023561e51ed3)
-is fetched by its locked commit and archive SHA-256. Original copyright notices
-and `COPYING` remain intact in source and build copies. Parser and NS source
-carry GPL-2.0-or-later terms; linked study programs must be distributed under
-compatible terms. The native controls exercise the unmodified upstream parser
-and test how the reference checks respond to deliberately altered observations.
+The build verifies the upstream archive by SHA-256 and uses libosmocore commit
+`73fed749b1e0ccb8f55226adab0f023561e51ed3`. Source and build copies retain the
+original copyright notices and `COPYING`. The parser and NS source carry
+GPL-2.0-or-later terms. Linked study programs must be distributed under
+compatible terms. [Pinned upstream tree](https://github.com/osmocom/libosmocore/tree/73fed749b1e0ccb8f55226adab0f023561e51ed3)
