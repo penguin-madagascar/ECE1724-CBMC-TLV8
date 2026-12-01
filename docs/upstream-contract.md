@@ -97,7 +97,7 @@ Actual loop IDs and unwind settings are recorded. Proof mode enables unwinding
 assertions; coverage and assumption reachability use separate processes because
 CBMC does not combine coverage with those assertions.
 
-The Week 3 sequence extension may partition an arbitrary domain by every exact
+The sequence verifier can partition an arbitrary domain by every exact
 length L in 0..N and every queried slot j<K. Input allocation is exactly L bytes;
 all present bytes and the query tag remain arbitrary. L=0 includes separate
 NULL and non-NULL objects. The union is the original domain only when every
@@ -113,18 +113,17 @@ census. A leaf containing no assumptions has an explicit zero-goal census,
 not missing evidence. Proofs retain unwinding assertions even when static
 termination removes the need to emit a particular loop's assertion.
 
-Week 3 experiments use their separate approved budget of 8 GiB, no additional
-swap, and 600 seconds per CBMC process. Verification-setting comparisons and
-partitioned results do not replace the historical 4 GiB/120-second measurements.
+The parser matrix uses a 4 GiB container and 120 seconds per configuration.
+The arbitrary-sequence study uses 8 GiB and 600 seconds per job. Both disable
+additional swap and record the actual cgroup limit. The sequence results identify
+the partitions measured with extended budgets. Timeout, incomplete unwinding or
+missing evidence leaves the corresponding domain unresolved.
+[Matrix measurements](osmocom-results.md) · [Sequence results](verification-study.md#sequence-results)
 
-Each configuration defaults to 120 seconds. Timeout, missing evidence, or
-incomplete unwinding cannot establish a successful proof. Generic replay supports
-empty inputs and reports typed contract differences. It is used for naturally
-observed counterexamples and ordinary regression fixtures. Artificial-defect
-experiments and defect-detection-rate claims are deferred in this iteration.
-The default container memory budget is 4 GiB with no additional swap; run
-metadata records the actual cgroup limit. Resource-limited termination does not
-establish a proof or a parser defect.
+Native regression tests compare concrete parser observations with the reference
+model. The positive and negative controls check whether the assertions distinguish
+correct results from selected changes to those observations.
+[Native controls](defect-detection-evaluation.md)
 
 ## Sources
 

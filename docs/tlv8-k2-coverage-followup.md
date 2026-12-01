@@ -6,7 +6,7 @@ one run with the November 16 records establishes complete proof, coverage
 and assumption evidence for every input length from zero through nine bytes.
 The original 600-second budget established all three checks through seven
 bytes. The nine-byte result uses an extended budget for one coverage job.
-[Original Week 3 measurements](week3-summary.md)
+[Sequence results](verification-study.md#sequence-results)
 
 ## The missing partition
 
@@ -25,7 +25,7 @@ The three goals unreachable here require an empty NULL input, an empty
 non-NULL input or a query for slot one. The corresponding empty-input and
 slot-one partitions reach those goals. CBMC exited zero and reported all 14
 statuses. The standalone runner exited one because it requires every named
-goal to be reached within a single job. The Week 3 coverage rule checks
+goal to be reached within a single job. The sequence study checks
 completeness for each partition and reachability across their union.
 
 ## Evidence for the bound
@@ -55,7 +55,7 @@ run and passed all 743 properties in 113.922 seconds on retry.
 
 ## Reproducing the coverage job
 
-Use the clean Week 3 checkout at `0c6555b86464bb57da3249ebb09d319cf7dca7cd`
+Use a clean checkout of `0c6555b86464bb57da3249ebb09d319cf7dca7cd`
 with the configured upstream sources and generated headers. Run the following
 command inside the project's Linux ARM64 container with an 8 GiB memory limit
 and zero additional swap.
@@ -76,8 +76,7 @@ kills. Wall times use the runner's monotonic clock.
 
 The two raw coverage runs are in
 `results/cbmc-cover/20261120T061740-6ba99371e9/` and
-`results/cbmc-cover/20261120T075738-ba48781a6b/`. The configuration,
-resource counters and per-partition audit are in
-`results/week3-followup/20261120T061317Z-5ruoqn9b/`, with the proof audit in
-`proof-audit.json` and the coverage audit in `prefix-audit.json`. These local
-directories are Git-ignored.
+`results/cbmc-cover/20261120T075738-ba48781a6b/`. The follow-up run
+`20261120T061317Z-5ruoqn9b` recorded the configuration, resource counters,
+proof audit (`proof-audit.json`) and coverage audit (`prefix-audit.json`).
+These local result directories are Git-ignored.

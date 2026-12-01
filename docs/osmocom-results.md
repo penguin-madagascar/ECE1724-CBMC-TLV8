@@ -1,8 +1,9 @@
-# Original Osmocom parser: implementation and bounded evaluation
+# Osmocom parser verification matrix
 
-Measured on November 12, 2026. This iteration implements the existing-parser
-route and evaluates the unmodified upstream parser. Artificial-defect
-experiments are deferred; no defect-detection-rate result is claimed.
+The November 12, 2026 matrix measured proof, coverage and assumption
+reachability for the unmodified upstream parser under a 4 GiB memory cap
+and a 120-second limit per configuration. The verification study combines
+these results with the larger-budget measurements. [Verification study](verification-study.md)
 
 ## Measured matrix results
 
@@ -28,8 +29,7 @@ before/after goals (38 pairs). Reachability results do not establish parser corr
 ## Implementation and source identity
 
 The implementation revision is `f58c5f1387a554900c8697bfe75ce1fd1fc40e3a`.
-The measured checkout was clean when the formal matrix started. Subsequent
-report-only commits do not change that implementation. The subject is
+The measured checkout was clean when the formal matrix started. The subject is
 libosmocore 1.14.2, commit `73fed749b1e0ccb8f55226adab0f023561e51ed3`.
 
 The complete configured upstream library set is built, including Gb and VTY.
@@ -81,10 +81,9 @@ conversion; the observations describe this complete verification setup.
 | Single-record TLV8 and NS IPv4, full bytes, N<=8 | 502 emitted CBMC properties passed per profile |
 | Directed duplicate sequence, tag/query 42, K=1, N<=8 | 743 emitted CBMC properties passed |
 
-The preserved macOS baseline also passes `make check-baseline`: at each bound
-8 and 16, all 94 proof properties, nine explicit cover goals, and four assumption
-goals pass. These are separate host measurements, not directly comparable Linux
-timings. The historical Week 1 report remains unchanged.
+The separate macOS baseline passed `make check-baseline`. At each bound
+of 8 and 16 bytes, it passed all 94 proof properties and reached all nine
+coverage goals and four assumption goals. [Baseline results](verification-study.md#baseline-results)
 
 ## Claims and limits
 

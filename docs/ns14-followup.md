@@ -36,11 +36,11 @@ and store the first occurrence's payload pointer and length for the queried tag,
 including the expected empty entry for an absent tag. On every return, the
 proof checks the status, memory safety and preservation of the original input.
 
-The Week 3 measurement covered lengths zero through 13. Its first unresolved
+The 600-second sequence study covered lengths zero through 13. Its first unresolved
 partition was exactly 14 bytes with query slot zero, the only slot at K=1. The
 original proof reached its 600-second limit before reporting a verdict. The
 coverage and assumption jobs for that partition were skipped.
-[Week 3 results](week3-summary.md)
+[Sequence results](verification-study.md#sequence-results)
 
 ## Evidence for the bound
 
@@ -65,7 +65,7 @@ The two goals unreachable at exactly 14 bytes require an empty NULL input or an
 empty non-NULL input. Each was reached in its corresponding zero-length partition.
 The CBMC coverage process exited zero after reporting statuses for all 15 goals.
 The standalone `cover` command shown below exits one because it demands every
-goal in a single invocation. The Week 3 aggregation checks reachability across
+goal in a single invocation. The sequence study checks reachability across
 the exhaustive family of partitions.
 
 The raw-output audit checked 16 partitions per mode, including two empty pointer
@@ -78,7 +78,7 @@ goals for the successful allocation assumption.
 
 ## Reproduction
 
-Use the clean Week 3 revision `0c6555b86464bb57da3249ebb09d319cf7dca7cd` with
+Use a clean checkout of `0c6555b86464bb57da3249ebb09d319cf7dca7cd` with
 the project's configured upstream tree and generated headers. From the project
 root in the Linux ARM64 container, run each mode with the following arguments.
 
@@ -99,15 +99,13 @@ and historical harness at exact length 14, with coverage both enabled and
 disabled, found one difference in the diagnostic text of a true compile-time
 assertion. Both produced the same executable C statements for this partition.
 
-The original records are under `results/week3/20261116T093757-6d9413d9c7/`.
-The new raw CBMC output, commands, source hashes and measurements are under
-`results/ns14-followup/20261125T234151Z-ae43baff/`. The local
-`prefix-audit.json` there records each partition and the SHA-256 digests of
-all 64 raw proof, static census, coverage and assumption JSON files. Its SHA-256
-is `4ba375a4697e5990fbfdad10a5a6790becac991114788616509b8065d80a365a`. The
-`audit.py` in the same directory rechecks those files when run from the project
-root with the path to the clean Week 3 checkout as its argument. Both result
-directories are Git-ignored.
+The original sequence sweep has run ID `20261116T093757-6d9413d9c7`.
+The November 25 follow-up recorded the raw CBMC output, commands, source
+hashes and measurements under `results/ns14-followup/20261125T234151Z-ae43baff/`.
+Its `prefix-audit.json` indexed each partition and the SHA-256 digests of
+all 64 raw proof, static census, coverage and assumption reports. The index's
+SHA-256 is `4ba375a4697e5990fbfdad10a5a6790becac991114788616509b8065d80a365a`.
+These local result directories were excluded from Git.
 
 ## Auditing an independent measurement
 

@@ -1,12 +1,13 @@
 # Memory Safety and Format Conformance in Osmocom TLV Parsing
 
 This project uses the C Bounded Model Checker (CBMC) to verify the
-type-length-value (TLV) parser in libosmocore 1.14.2.
-An independent C model predicts the return value, payload length
-and payload position from the input bytes. The verification harness compares those
-predictions with the original parser for single records and for sequences with
-repeated tags. The two profiles are uniform TLV8 and Osmocom's NS IPv4
-definition table. [Final project report (PDF)](docs/final-project-report.pdf) · [Encoding rules and proof obligations](docs/encoding-proof-map.md)
+type-length-value (TLV) parser in libosmocore 1.14.2. A small C11 parser
+provides a baseline for uniform TLV8. For Osmocom's TLV8 and NS IPv4
+profiles, an independent model predicts each record's payload length and
+position from the input bytes. The harness checks those predictions against
+the original C parser, including the record count and retained values when
+tags repeat. The verification study collects the methods, measured bounds
+and reproduction commands. [Verification study](docs/verification-study.md) · [Final project report (PDF)](docs/final-project-report.pdf)
 
 ## What the proofs establish
 
@@ -16,13 +17,13 @@ returns the total number of records and retains the first *K* occurrences of
 each tag. Later occurrences still count. The harness checks error returns, decoded fields,
 retained pointers, input preservation, and memory and arithmetic safety on the
 selected paths. The study covers record decoding with caller-supplied storage
-and both initial LV prefixes disabled. [API contract and assumptions](docs/upstream-contract.md)
+and both initial LV prefixes disabled. [API contract and assumptions](docs/upstream-contract.md) · [Encoding rules and proof obligations](docs/encoding-proof-map.md)
 
 The single-record proofs cover every input of 0–16 bytes in both profiles. For
 arbitrary sequences, the table gives the largest measured input length for which
 proof, coverage and assumption checks are all complete. Each entry includes
 every shorter length. The four sequence domains through 16 bytes remain
-unresolved. [Sequence measurements](docs/week3-summary.md) · [TLV8 nine-byte evidence](docs/tlv8-k2-coverage-followup.md) · [NS IPv4 fourteen-byte evidence](docs/ns14-followup.md)
+unresolved. [Sequence results and supporting measurements](docs/verification-study.md#sequence-results)
 
 | Sequence profile | *K* = 1 | *K* = 2 |
 | --- | ---: | ---: |
@@ -33,7 +34,7 @@ Directed proofs check one-byte-short and exact-fit TLV8 records with 255-byte
 payloads, NS variable-length records (TvLV) around the 127/128-byte length-field
 transition, and a 128-byte TvLV followed by a TV record. A separate paired proof
 checks that short and long TvLV encodings of the same payload agree for every
-length from 0 to 127. [TLV255 boundary](docs/week2-summary.md) · [TvLV and TV boundary](docs/tvlv128-boundary.md) · [Short/long equivalence](docs/tvlv-equivalence.md)
+length from 0 to 127. [TLV255 results](docs/verification-study.md#tlv255-results) · [TvLV and TV boundary](docs/tvlv128-boundary.md) · [Short/long equivalence](docs/tvlv-equivalence.md)
 
 ## Run the checks
 
@@ -54,26 +55,26 @@ build cache and keeps experimental results. [Toolchain and source pins](config/u
 | --- | --- |
 | `make image` | Build the Linux ARM64 toolchain image. |
 | `make evaluate` | Run proof, coverage and assumption checks for the original parser matrix. |
-| `make evaluate-week2` | Check the complete 257-byte TLV255 record and its 256-byte truncation. |
-| `make evaluate-week3` | Verify arbitrary sequences across both profiles and capacities, partitioning by length and queried slot if needed. |
-| `make reproduce-week4-sequence` | Reproduce the NS IPv4 sequence run at *K* = 1 through eight bytes. |
+| `make evaluate-tlv255` | Check the complete 257-byte TLV255 record and its 256-byte truncation. |
+| `make evaluate-sequences` | Verify arbitrary sequences across both profiles and capacities, partitioning by length and queried slot if needed. |
+| `make reproduce-ns-sequence` | Reproduce the NS IPv4 sequence run at *K* = 1 through eight bytes. |
 | `make test-tvlv-equivalence` and `make verify-tvlv-equivalence` | Run the native paired-encoding sweep and the CBMC equivalence proofs. |
 | `make replay CASE=tests/cases/tlv8-tag252.json` | Run a concrete regression fixture against the sanitized upstream library. |
 
 The default matrix uses a 4 GiB memory cap, zero additional swap and 120 seconds
 per configuration. For a different budget, use `make evaluate MEMORY=8g TIMEOUT=240`.
 The TLV255 and arbitrary-sequence studies default to 8 GiB and 600 seconds per job.
-`WEEK3_MEMORY`, `WEEK3_TIMEOUT` and `WEEK3_MAX_BOUND` configure the sequence study.
-For example, `make evaluate-week3 WEEK3_MAX_BOUND=6` requests verification through six bytes
+`SEQUENCE_MEMORY`, `SEQUENCE_TIMEOUT` and `SEQUENCE_MAX_BOUND` configure the sequence study.
+For example, `make evaluate-sequences SEQUENCE_MAX_BOUND=6` requests verification through six bytes
 after the eight-byte strategy pilots. A timeout leaves the outcome unresolved
-and makes the evaluation command exit nonzero. [Matrix results](docs/osmocom-results.md) · [Reproduction details](docs/week4-reproduction.md)
+and makes the evaluation command exit nonzero. [Matrix results](docs/osmocom-results.md) · [Reproduction details](docs/verification-study.md#reproduction)
 
 The host-side command `make test-defect-detection` requires Python 3.10+ and
 a C compiler. It exercises the pinned parser with native tests, including guard
 pages, comparison with the reference model and 15 negative controls that alter an
 observation after parsing. The self-authored C11 TLV8 baseline runs separately
 with `make check-baseline` on macOS with Clang, Python 3.10+ and CBMC installed.
-[Native tests](docs/defect-detection-evaluation.md) · [Baseline contract](docs/format.md)
+[Native tests](docs/defect-detection-evaluation.md) · [Baseline results](docs/verification-study.md#baseline-results)
 
 ## Audit the evidence
 
@@ -104,7 +105,8 @@ extraction options. [Verification harness](verification/upstream_harness.c) · [
 Open the offline demo to edit input bytes, compare single-record and sequence
 behavior, and inspect which occurrences fit in one or two slots. The interactive
 decoder uses a JavaScript model. The evidence panel displays 12 selected
-measurements from the 63-job CBMC matrix. To serve the demo locally, run
+measurements from the 63-job CBMC matrix, with the input bounds, verdict,
+runtime, memory use and source for each job. To serve the demo locally, run
 `make demo` and open `http://127.0.0.1:8080`. `DEMO_PORT` selects another port,
 and `make test-demo` runs the model tests with Node.js. [Open the demo](demo/index.html) · [Source of displayed measurements](docs/osmocom-results.md)
 

@@ -1,6 +1,6 @@
 # TLV8 format and parser contract
 
-This document defines the project's own TLV8 baseline format. It is the normative reference for the self-authored C parser and its verification obligations; it does not claim DHCP, GSM, or another external standard's conformance. The primary existing-parser study is specified in [upstream-contract.md](upstream-contract.md). The baseline function is now named `baseline_tlv_parse_one` to coexist with the upstream API; its behavior is unchanged.
+The project's C11 baseline implements a uniform TLV8 format with an explicit contract for every return value. Osmocom's TLV8 profile uses the same wire layout and exposes decoded values through its own API. [Osmocom API contract](upstream-contract.md)
 
 ## Wire format
 
@@ -10,7 +10,7 @@ A whole sequence is zero or more consecutive complete records. The empty sequenc
 
 For example, `00 00 FF 01 AB 00 00` is three ordered records: type 0 with empty payload, type 255 with payload `AB`, and a second type 0 with empty payload.
 
-## Week 1 API
+## Single-record API
 
 ```c
 enum tlv_status { TLV_OK, TLV_TRUNCATED_HEADER, TLV_TRUNCATED_VALUE };
@@ -44,7 +44,7 @@ The failure guarantee concerns named fields, not struct padding. Success implies
 
 The parser allocates no heap memory, copies no payload, and does not mutate the input. The caller keeps the original input alive and its contents suitable for interpreting the view. An offset returned for a suffix pointer is relative to that suffix; a sequence caller adds its current position to obtain an offset in the original buffer.
 
-There is no output-capacity argument because the function returns one result by value. A future sequence layer that stores a bounded array of records must define and enforce its own output-capacity contract.
+`baseline_tlv_parse_one` returns a single record by value. Storage for records across multiple calls belongs to the caller.
 
 A whole-sequence caller begins at position zero, calls only while bytes remain, advances only after `TLV_OK` with positive `consumed`, and stops at the first error. Reaching the input length means successful completion. This accepts an empty sequence without calling the function; calling `baseline_tlv_parse_one` on empty input still returns `TLV_TRUNCATED_HEADER`.
 
@@ -62,25 +62,8 @@ For a single-record call, the independent reference says HEADER iff `n < 2`; oth
 
 Reference checks must derive expected boundaries and decoded fields directly from these definitions. They must not call the parser, reuse its helpers, or use its returned `consumed` as the expected boundary.
 
-## Choice and feasibility
-
-The table records the Week 1 baseline decision. The primary existing-parser
-study now uses Osmocom, as specified in [upstream-contract.md](upstream-contract.md).
-
-| Candidate | Relevant behavior | Decision |
-|---|---|---|
-| Self-defined TLV8 and self-authored C | Uniform two-byte header, ordered duplicates, offset views, no external dependency | Selected: a small explicit contract keeps Week 1 implementation and CBMC modeling manageable |
-| DHCP options | RFC 2132 sections 3.1–3.2 give PAD (0) and END (255) single-byte encodings; RFC 3396 requires repeated option contents to be concatenated before processing | A useful real protocol comparison, but would add special encodings and semantic obligations |
-| Osmocom `tlv_parse_one` | Configurable formats and pointer views; source includes Osmocom core/GSM headers. Its sequence API stores entries by tag; `tlv_parse2` uses bounded per-tag occurrence slots and drops excess occurrences | Reuse is feasible for a broader protocol study, but adapting its build/configuration and output semantics exceeds the selected minimal scope |
-
-The comparison is based on [RFC 2132](https://www.rfc-editor.org/rfc/rfc2132), [RFC 3396](https://www.rfc-editor.org/rfc/rfc3396), and the upstream [Osmocom parser source](https://github.com/osmocom/libosmocore/blob/master/src/gsm/tlv_parser.c) and [API documentation](https://downloads.osmocom.org/api/latest/libosmocore/gsm/html/group__tlv.html), inspected on 2026-11-04. These differences are scope tradeoffs, not claims of discovered defects in those implementations. Later fault experiments will identify deliberately seeded project faults as such.
-
 ## Verification scope
 
-Week 1 establishes native edge cases and a bounded CBMC smoke harness. Proposed input bounds are 8 and 16 bytes, including length zero, with every present byte unconstrained over 0–255. A bound on input length must not silently restrict header type, declared length, or payload byte values.
+CBMC checked the baseline at input bounds of 8 and 16 bytes. Each bound includes length zero and leaves every present byte unconstrained over 0–255. The harness allocates exactly the declared input length so that an object-bounds check can detect a read past the last byte. Empty inputs include both NULL and non-NULL pointers. [Baseline harness](../verification/harness.c)
 
-The harness must use an input object of exactly the logical nonzero input length, or an equivalently explicit logical-read check. A larger backing array alone permits reads beyond `input_len` to evade object-bounds checks. Zero-length cases must cover NULL and a valid non-NULL pointer without dereferencing either.
-
-Obligations include memory safety, error precedence and zeroed failure fields, exact success fields and consumption, payload interval bounds, and input preservation. Native tests for a 255-byte payload exercise the maximum record size but do not constitute a CBMC proof for 257-byte inputs. Report each verified bound explicitly.
-
-Safety assertions and unwinding assertions belong in the proof run; coverage/reachability goals belong in a separate cover run. A successful cover run does not prove safety, and passing safety assertions with insufficient unwinding does not establish the claimed bounded result. Record the tool version, flags, bounds, runtime, and outcome in the measured Week 1 report. Basic reference checks may begin now; broader single-record proofs are Week 2 work, and sequence conformance is Week 3 work.
+The proof checks memory safety, loop unwinding, error precedence, zeroed failure fields, exact decoding and consumption, payload bounds, and input preservation. Separate runs check coverage and assumption reachability. Native baseline tests also exercise the maximum 255-byte payload. The directed CBMC proof at that boundary applies to Osmocom's single-record API. [Baseline results](verification-study.md#baseline-results) · [TLV255 results](verification-study.md#tlv255-results)
