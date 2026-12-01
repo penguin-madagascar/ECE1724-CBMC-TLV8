@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serial Week 3 proofs over the unmodified complete Osmocom source."""
+"""Verify arbitrary record sequences over the unmodified complete Osmocom source."""
 import argparse
 from collections import Counter
 import hashlib
@@ -249,7 +249,7 @@ def memory_bytes(value: str) -> int:
 def preflight(system: str, arch: str, actual_memory: int | None,
               requested_memory: int, swap: int | None, *, page_size: int = 1) -> str | None:
     if system != "Linux" or arch not in ("aarch64", "arm64"):
-        return "Week 3 requires the Linux arm64 container"
+        return "The sequence study requires the Linux arm64 container"
     if not 0 < requested_memory <= 8 * 1024 ** 3:
         return "requested memory budget must be positive and at most 8 GiB"
     # Linux stores the cap in whole pages, rounding down a non-aligned request.
@@ -270,7 +270,7 @@ def main() -> int:
     args = parser.parse_args()
     if not 0 < args.timeout < float("inf"):
         parser.error("timeout must be positive finite seconds")
-    destination = runner.unique_destination("week3")
+    destination = runner.unique_destination("sequences")
     memory_file = Path("/sys/fs/cgroup/memory.max")
     memory = memory_file.read_text().strip() if memory_file.exists() else "max"
     memory_events_file = Path("/sys/fs/cgroup/memory.events")
@@ -309,7 +309,7 @@ def main() -> int:
                         source=args.source, max_bound=args.max_bound)
     metadata["memory_events_end"] = memory_events_file.read_text() if memory_events_file.exists() else None
     (destination / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    print(f"Week 3: {summary['verdict']}; {destination / 'summary.json'}", flush=True)
+    print(f"Sequence verification: {summary['verdict']}; {destination / 'summary.json'}", flush=True)
     return int(summary["verdict"] != "passed")
 
 

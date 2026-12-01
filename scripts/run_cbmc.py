@@ -372,7 +372,7 @@ def recorded_unwind_properties(config: dict, source: Path = UPSTREAM) -> set[str
             and capacity == 1 and bound == 133 and strategy == "slice" and length in (132, 133)):
         return sequence_loops
 
-    # Week 3 exact-length jobs set the bound to the length and fix the query
+    # Exact-length sequence jobs set the bound to the length and fix the query
     # slot. A larger unwind bound can eliminate a dynamic assertion entirely.
     measured_prefix = {("tlv8", 1): 11, ("tlv8", 2): 9, ("ns-ipv4", 1): 14, ("ns-ipv4", 2): 7}
     if (target == "osmo-sequence" and case == "arbitrary" and strategy == "slice"

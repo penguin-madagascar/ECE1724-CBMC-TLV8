@@ -22,8 +22,10 @@ class ProvenanceTests(unittest.TestCase):
         lock = {"libosmocore": {"sha256": provenance.ARCHIVE_SHA256, "commit": provenance.UPSTREAM_REVISION}}
         for name in provenance.PROJECT_INPUTS:
             self.put(name, json.dumps(lock) if name.endswith("lock.json") else name)
-        for name in provenance.ORIGINAL_TOOLS:
-            self.put("scripts/" + name, name)
+        self.put("scripts/audit_ns14.py", "import run_cbmc as runner\nfrom collection import partitions\n")
+        self.put("scripts/collection.py", "from budgets import limit\n")
+        self.put("scripts/budgets.py", "limit = 1\n")
+        self.put("scripts/run_cbmc.py", "import json\n")
         self.commit("initial collector")
         self.revision = self.git("rev-parse", "HEAD").strip()
         def digest(data):
@@ -43,9 +45,12 @@ class ProvenanceTests(unittest.TestCase):
         self.addCleanup(mock_groups.stop)
         self.index = {"git_head": self.revision, "git_dirty": False, "upstream": provenance.UPSTREAM_REVISION,
                       "source_hashes": inputs, "tool_sha256": {
-                          name: digest(name.encode()) for name in provenance.ORIGINAL_TOOLS}}
-        self.put("scripts/ns14_provenance.py", "checker")
-        self.put("scripts/build_upstream.py", "source preparation")
+                          p.name: digest(p.read_bytes()) for p in (self.root / "scripts").glob("*.py")}}
+        (self.root / "scripts/collection.py").rename(self.root / "scripts/run_sequences.py")
+        self.put("scripts/audit_ns14.py", "import run_cbmc, build_upstream\n"
+                 "from ns14_provenance import verify_provenance\nfrom run_sequences import partitions\n")
+        self.put("scripts/ns14_provenance.py", "import ast\n")
+        self.put("scripts/build_upstream.py", "import hashlib\n")
         self.put("verification/upstream_harness.c", "different current harness")
         self.commit("revised collector")
 
@@ -72,7 +77,8 @@ class ProvenanceTests(unittest.TestCase):
         current["source_hashes"]["verification/upstream_harness.c"] = hashlib.sha256(b"different current harness").hexdigest()
         with self.assertRaisesRegex(ValueError, "tool"):
             provenance.verify_provenance(current, self.root)
-        for name in ("ns14_provenance.py", "build_upstream.py"):
+        del current["tool_sha256"]["collection.py"]
+        for name in ("audit_ns14.py", "run_sequences.py", "ns14_provenance.py", "build_upstream.py"):
             current["tool_sha256"][name] = hashlib.sha256((self.root / "scripts" / name).read_bytes()).hexdigest()
         provenance.verify_provenance(current, self.root)
 

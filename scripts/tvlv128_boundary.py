@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 
 import run_cbmc as runner
-from run_week2 import cgroup, hashes, source_provenance
-from run_week3 import save, valid_runs
+from run_tlv255 import cgroup, hashes, source_provenance
+from run_sequences import save, valid_runs
 from tvlv_equivalence import traced_unwind_properties
 
 
@@ -58,7 +58,7 @@ def main() -> int:
     directory = runner.unique_destination("tvlv128-boundary")
     source = source_provenance(runner.UPSTREAM)
     tools = [Path(__file__).resolve().with_name(name) for name in (
-        "tvlv128_boundary.py", "run_cbmc.py", "run_week2.py", "run_week3.py", "tvlv_equivalence.py")]
+        "tvlv128_boundary.py", "run_cbmc.py", "run_tlv255.py", "run_sequences.py", "tvlv_equivalence.py")]
     metadata = dict(cbmc=runner.output(["cbmc", "--version"]),
                     compiler=runner.output([os.getenv("CC", "cc"), "--version"]),
                     git_head=runner.output(["git", "rev-parse", "HEAD"]),

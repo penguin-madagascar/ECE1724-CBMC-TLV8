@@ -1,4 +1,4 @@
-"""Week 3 scheduling and conservative aggregation without expensive CBMC calls."""
+"""Sequence scheduling and conservative aggregation without expensive CBMC calls."""
 import contextlib
 import importlib.util
 import io
@@ -10,15 +10,15 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("week3", ROOT / "scripts/run_week3.py")
-week3 = importlib.util.module_from_spec(spec)
-if spec.loader and (ROOT / "scripts/run_week3.py").exists():
-    spec.loader.exec_module(week3)
+spec = importlib.util.spec_from_file_location("sequences", ROOT / "scripts/run_sequences.py")
+sequences = importlib.util.module_from_spec(spec)
+if spec.loader and (ROOT / "scripts/run_sequences.py").exists():
+    spec.loader.exec_module(sequences)
 
 
-class Week3Tests(unittest.TestCase):
+class SequenceTests(unittest.TestCase):
     def fake(self, mode, config, **kwargs):
-        goals = week3.runner.cover_goal_names("osmo-sequence", config["profile"], config["capacity"], "arbitrary")
+        goals = sequences.runner.cover_goal_names("osmo-sequence", config["profile"], config["capacity"], "arbitrary")
         return {**config, "mode": mode, "verdict": "passed", "sha256": {"source": "same"},
                 "source": "original", "model": {"arch": "arm64", "os": "linux"},
                 "timeout": False, "exitcode": 0, "coverage_complete": True,
@@ -27,79 +27,79 @@ class Week3Tests(unittest.TestCase):
     def suite(self, execute=None, bound=4):
         with tempfile.TemporaryDirectory() as directory:
             with contextlib.redirect_stdout(io.StringIO()):
-                return week3.run_suite(Path(directory), max_bound=bound, executor=execute or self.fake)
+                return sequences.run_suite(Path(directory), max_bound=bound, executor=execute or self.fake)
 
     def test_api_exists(self):
-        self.assertTrue(hasattr(week3, "run_suite"))
+        self.assertTrue(hasattr(sequences, "run_suite"))
 
     def test_zero_length_covers_each_slot_and_pointer_kind(self):
-        leaves = week3.partition_configs("tlv8", 2, 0, "slice")
+        leaves = sequences.partition_configs("tlv8", 2, 0, "slice")
         self.assertEqual({(c["query_slot"], c["null_kind"]) for c in leaves},
                          {(0, "null"), (0, "nonnull"), (1, "null"), (1, "nonnull")})
 
     def test_manifest_missing_and_duplicate_are_rejected(self):
-        configs = week3.partition_configs("tlv8", 1, 1, "slice")
+        configs = sequences.partition_configs("tlv8", 1, 1, "slice")
         runs = [self.fake("verify", c) for c in configs]
-        self.assertTrue(week3.valid_runs(configs, runs, "verify"))
-        self.assertFalse(week3.valid_runs(configs, runs[:-1], "verify"))
-        self.assertFalse(week3.valid_runs(configs, runs + runs[:1], "verify"))
+        self.assertTrue(sequences.valid_runs(configs, runs, "verify"))
+        self.assertFalse(sequences.valid_runs(configs, runs[:-1], "verify"))
+        self.assertFalse(sequences.valid_runs(configs, runs + runs[:1], "verify"))
         runs[-1]["sha256"] = {"source": "different"}
-        self.assertFalse(week3.valid_runs(configs, runs, "verify"))
+        self.assertFalse(sequences.valid_runs(configs, runs, "verify"))
         runs[-1]["sha256"] = {"source": "same"}
         runs[-1]["strategy"] = "arrays"
-        self.assertFalse(week3.valid_runs(configs, runs, "verify"))
+        self.assertFalse(sequences.valid_runs(configs, runs, "verify"))
 
     def test_cover_union_accepts_unreachable_per_leaf(self):
-        configs = week3.partition_configs("tlv8", 1, 0, "slice")
+        configs = sequences.partition_configs("tlv8", 1, 0, "slice")
         runs = [self.fake("cover", c) for c in configs]
-        goals = sorted(week3.expected_goals("tlv8", 1, 0))
+        goals = sorted(sequences.expected_goals("tlv8", 1, 0))
         for index, run in enumerate(runs):
             run.update(verdict="failed", exitcode=10, covered_names=goals[index::2])
-        result = week3.coverage(configs, runs, "tlv8", 1, 0)
+        result = sequences.coverage(configs, runs, "tlv8", 1, 0)
         self.assertEqual(result["verdict"], "passed")
         runs[0]["coverage_complete"] = False
-        self.assertEqual(week3.coverage(configs, runs, "tlv8", 1, 0)["verdict"], "unresolved")
+        self.assertEqual(sequences.coverage(configs, runs, "tlv8", 1, 0)["verdict"], "unresolved")
 
     def test_omitted_manifest_and_evidence_never_establish_domain(self):
-        complete = week3.partition_configs("tlv8", 2, 4, "slice")
+        complete = sequences.partition_configs("tlv8", 2, 4, "slice")
         omissions = ([c for c in complete if c["exact_length"] != 3],
                      [c for c in complete if not (c["exact_length"] == 0 and
                                                   c["query_slot"] == 1 and c["null_kind"] == "null")])
         for configs in omissions:
             covers = [self.fake("cover", c) for c in configs]
-            self.assertEqual(week3.coverage(configs, covers, "tlv8", 2, 4)["verdict"], "unresolved")
+            self.assertEqual(sequences.coverage(configs, covers, "tlv8", 2, 4)["verdict"], "unresolved")
             for mode in ("verify", "cover", "assumptions"):
                 runs = [self.fake(mode, c) for c in configs]
-                self.assertFalse(week3.valid_domain(configs, runs, mode, "tlv8", 2, 4, "slice", True))
+                self.assertFalse(sequences.valid_domain(configs, runs, mode, "tlv8", 2, 4, "slice", True))
 
     def test_memory_preflight_enforces_exact_budget_ceiling_and_no_swap(self):
         limit = 8 * 1024 ** 3
-        self.assertIsNone(week3.preflight("Linux", "aarch64", limit, limit, 0))
-        self.assertIsNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2, 0))
-        self.assertIsNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2 + 1, 0, page_size=4096))
-        self.assertIsNotNone(week3.preflight("Linux", "arm64", limit // 2, limit // 2 + 4096, 0, page_size=4096))
+        self.assertIsNone(sequences.preflight("Linux", "aarch64", limit, limit, 0))
+        self.assertIsNone(sequences.preflight("Linux", "arm64", limit // 2, limit // 2, 0))
+        self.assertIsNone(sequences.preflight("Linux", "arm64", limit // 2, limit // 2 + 1, 0, page_size=4096))
+        self.assertIsNotNone(sequences.preflight("Linux", "arm64", limit // 2, limit // 2 + 4096, 0, page_size=4096))
         for actual, requested, swap in ((2 * limit, limit, 0), (limit, 2 * limit, 0),
                                         (limit, 0, 0), (None, limit, 0),
                                         (limit // 2, limit, 0), (limit, limit, None),
                                         (limit, limit, 1)):
-            self.assertIsNotNone(week3.preflight("Linux", "aarch64", actual, requested, swap))
-        self.assertIsNotNone(week3.preflight("Darwin", "arm64", limit, limit, 0))
+            self.assertIsNotNone(sequences.preflight("Linux", "aarch64", actual, requested, swap))
+        self.assertIsNotNone(sequences.preflight("Darwin", "arm64", limit, limit, 0))
 
     @unittest.skipUnless(shutil.which("make"), "requires make")
-    def test_make_passes_the_docker_budget_to_the_week3_runner(self):
+    def test_make_passes_the_docker_budget_to_the_sequence_runner(self):
         for value in ("7g", "7168m", "7GiB", "7516192768", "7.0 GiB", "7e0g", "7.5g"):
             with self.subTest(value=value):
                 outer = subprocess.check_output(
-                    ["make", "-ns", "-o", "image", "evaluate-week3", f"WEEK3_MEMORY={value}"],
+                    ["make", "-ns", "-o", "image", "evaluate-sequences", f"SEQUENCE_MEMORY={value}"],
                     cwd=ROOT, text=True)
                 docker = shlex.split(outer.splitlines()[-1])
                 budget = next(arg.split("=", 1)[1] for arg in docker if arg.startswith("--memory="))
                 inner = subprocess.check_output(
                     ["make", "-ns", "-o", "upstream", "-o", "test-upstream",
-                     *docker[docker.index("evaluate-week3-container"):]], cwd=ROOT, text=True)
+                     *docker[docker.index("evaluate-sequences-container"):]], cwd=ROOT, text=True)
                 argv = shlex.split(inner.splitlines()[-1])
                 self.assertEqual(argv[argv.index("--memory-bytes") + 1], budget)
-                self.assertEqual(week3.memory_bytes(budget),
+                self.assertEqual(sequences.memory_bytes(budget),
                                  int(7.5 * 1024 ** 3) if value == "7.5g" else 7 * 1024 ** 3)
 
     def test_failed_pilot_stops_without_fallback(self):

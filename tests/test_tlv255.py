@@ -1,4 +1,4 @@
-"""Week 2 scheduling and aggregation tests using recorded-result stand-ins."""
+"""TLV255 scheduling and aggregation tests using recorded-result stand-ins."""
 import contextlib
 import importlib.util
 import io
@@ -7,10 +7,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/run_week2.py"
-spec = importlib.util.spec_from_file_location("week2", SCRIPT)
-week2 = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(week2)
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/run_tlv255.py"
+spec = importlib.util.spec_from_file_location("tlv255", SCRIPT)
+tlv255 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tlv255)
 
 MODES = ("verify", "cover", "assumptions")
 CONFIG = {"target": "osmo-one", "profile": "tlv8", "capacity": 1, "case": "tlv255",
@@ -40,18 +40,18 @@ def result(mode, config):
     return run
 
 
-class Week2Tests(unittest.TestCase):
+class Tlv255Tests(unittest.TestCase):
     def test_preflight_requires_linux_arm64_and_recorded_resource_limits(self):
         limit = 8 * 1024 ** 3
-        self.assertIsNone(week2.preflight("Linux", "aarch64", limit, 0))
-        self.assertIsNone(week2.preflight("Linux", "arm64", limit, 0))
+        self.assertIsNone(tlv255.preflight("Linux", "aarch64", limit, 0))
+        self.assertIsNone(tlv255.preflight("Linux", "arm64", limit, 0))
         for system, arch, mem, swap in (
                 ("Darwin", "arm64", limit, 0), ("Linux", "x86_64", limit, 0),
                 ("Linux", "arm64", limit // 2, 0), ("Linux", "arm64", limit * 2, 0),
                 ("Linux", "arm64", None, 0), ("Linux", "arm64", limit, None),
                 ("Linux", "arm64", limit, 1)):
             with self.subTest(system=system, arch=arch, mem=mem, swap=swap):
-                self.assertIsNotNone(week2.preflight(system, arch, mem, swap))
+                self.assertIsNotNone(tlv255.preflight(system, arch, mem, swap))
 
     def suite(self, change=None):
         calls = []
@@ -67,7 +67,7 @@ class Week2Tests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             path = Path(directory)
-            summary = week2.run_suite(path, source=SOURCE, provenance=PROVENANCE, executor=execute)
+            summary = tlv255.run_suite(path, source=SOURCE, provenance=PROVENANCE, executor=execute)
             self.assertEqual(json.loads((path / "summary.json").read_text()), summary)
         return summary, calls
 
@@ -132,7 +132,7 @@ class Week2Tests(unittest.TestCase):
                     "wrong mode": [leaves[0], {**leaves[1], "mode": "other"}],
             }.items():
                 with self.subTest(mode=mode, label=label):
-                    check = week2.aggregate(mode, records, partitioned=True, provenance=PROVENANCE)
+                    check = tlv255.aggregate(mode, records, partitioned=True, provenance=PROVENANCE)
                     self.assertEqual(check["verdict"], "unresolved")
 
     def test_complete_cover_union_requires_a_valid_census_from_each_length(self):
@@ -141,7 +141,7 @@ class Week2Tests(unittest.TestCase):
         for change in ({"coverage_complete": False}, {"named_goals": {}}, {"exitcode": 10},
                        {"named_goals": {key: "cover_one_call" for key in b["named_goals"]}}):
             with self.subTest(change=change):
-                check = week2.aggregate("cover", [a, {**b, **change}], partitioned=True,
+                check = tlv255.aggregate("cover", [a, {**b, **change}], partitioned=True,
                                         provenance=PROVENANCE)
                 self.assertEqual(check["verdict"], "unresolved")
 

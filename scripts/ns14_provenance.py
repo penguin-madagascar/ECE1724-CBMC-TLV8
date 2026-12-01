@@ -1,4 +1,5 @@
 """Check portable NS14 inputs against the pinned build and the collector's Git tree."""
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -23,8 +24,6 @@ PROJECT_INPUTS = (
     "config/upstream.lock.json", "src/upstream_config.c", "verification/reference.c",
     "verification/upstream_harness.c", "include/study.h", "include/reference.h",
 )
-ORIGINAL_TOOLS = ("audit_ns14.py", "run_cbmc.py", "run_week2.py", "run_week3.py")
-RECORD_TOOLS = (*ORIGINAL_TOOLS, "ns14_provenance.py", "build_upstream.py")
 
 
 def inventory_digest(entries: dict) -> str:
@@ -37,11 +36,32 @@ def git(root: Path, *args: str) -> bytes:
                                    stderr=subprocess.PIPE)
 
 
+def collector_tool_hashes(repo: Path, revision: str) -> dict:
+    """Hash the collector and its local Python imports under their names at collection time."""
+    scripts = set(git(repo, "ls-tree", "--name-only", f"{revision}:scripts").decode().splitlines())
+    pending = {"audit_ns14.py"}
+    hashes = {}
+    while pending:
+        name = pending.pop()
+        code = git(repo, "cat-file", "blob", f"{revision}:scripts/{name}")
+        hashes[name] = hashlib.sha256(code).hexdigest()
+        for node in ast.walk(ast.parse(code)):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules = [node.module]
+            else:
+                continue
+            pending.update(module + ".py" for module in modules
+                           if module + ".py" in scripts and module + ".py" not in hashes)
+    return hashes
+
+
 def verify_provenance(index: dict, repo: Path) -> str:
     """Validate the collector's inputs even in a checkout with no build cache.
 
-    Returns the harness digest from the collector commit. Every Git blob path
-    comes from a local allowlist; paths supplied by evidence stay dictionary keys.
+    Returns the harness digest from the collector commit. Git paths come from
+    the project input list or the committed collector, independently of the index.
     """
     revision = index.get("git_head")
     if (index.get("git_dirty") is not False or not isinstance(revision, str)
@@ -52,10 +72,7 @@ def verify_provenance(index: dict, repo: Path) -> str:
             raise ValueError("NS14 collector revision must be a commit object")
         git(repo, "merge-base", "--is-ancestor", revision, "HEAD")
         sources = {path: git(repo, "cat-file", "blob", f"{revision}:{path}") for path in PROJECT_INPUTS}
-        has_checker = git(repo, "ls-tree", "--name-only", revision, "--", "scripts/ns14_provenance.py")
-        names = RECORD_TOOLS if has_checker else ORIGINAL_TOOLS
-        tools = {name: hashlib.sha256(git(repo, "cat-file", "blob", f"{revision}:scripts/{name}")).hexdigest()
-                 for name in names}
+        tools = collector_tool_hashes(repo, revision)
     except subprocess.CalledProcessError as error:
         raise ValueError(f"Missing or unrelated NS14 collector commit/files: {revision}") from error
 

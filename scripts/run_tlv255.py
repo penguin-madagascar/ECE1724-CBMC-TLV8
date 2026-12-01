@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serial Week 2 checks for a single Osmocom TLV with a 255-byte declared value."""
+"""Verify single-record Osmocom TLV8 decoding at the 255-byte payload boundary."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_cbmc as runner
-from run_week3 import key, save
+from run_sequences import key, save
 
 BOUND = 257
 LENGTHS = (256, 257)
@@ -146,9 +146,9 @@ def run_suite(destination: Path, *, cbmc: str = "cbmc", timeout: float = TIMEOUT
 
 def preflight(system: str, arch: str, actual_memory: int | None, swap: int | None) -> str | None:
     if system != "Linux" or arch not in ("aarch64", "arm64"):
-        return "Week 2 requires Linux arm64"
+        return "The TLV255 study requires Linux arm64"
     if actual_memory != MEMORY or swap != 0:
-        return "Week 2 requires an 8 GiB cgroup memory limit and zero swap"
+        return "The TLV255 study requires an 8 GiB cgroup memory limit and zero swap"
     return None
 
 
@@ -166,7 +166,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cbmc", default="cbmc")
     args = parser.parse_args()
-    destination = runner.unique_destination("week2")
+    destination = runner.unique_destination("tlv255")
     system, arch = platform.system(), platform.machine()
     memory, swap = limit("memory.max"), limit("memory.swap.max")
     error = preflight(system, arch, memory, swap)
@@ -175,7 +175,7 @@ def main() -> int:
                 "container_memory_limit_bytes": memory, "container_swap_limit_bytes": swap,
                 "physical_memory_bytes": (os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
                                           if system == "Linux" else None),
-                "container_image_id": os.environ.get("WEEK2_IMAGE_ID"),
+                "container_image_id": os.environ.get("TLV255_IMAGE_ID"),
                 "memory_events_start": cgroup("memory.events"), "preflight_error": error}
     metadata_file = destination / "metadata.json"
     metadata_file.write_text(json.dumps(metadata, indent=2) + "\n")
@@ -184,7 +184,7 @@ def main() -> int:
         return 1
     compiler = os.environ.get("CC", "cc")
     provenance = source_provenance(runner.UPSTREAM)
-    tools = [Path(__file__).resolve(), Path(runner.__file__), runner.ROOT / "scripts/run_week3.py",
+    tools = [Path(__file__).resolve(), Path(runner.__file__), runner.ROOT / "scripts/run_sequences.py",
              runner.ROOT / "scripts/build_upstream.py", runner.ROOT / "Makefile", runner.ROOT / "Dockerfile",
              Path(shutil.which(args.cbmc) or args.cbmc), Path(shutil.which(compiler) or compiler)]
     metadata.update(cbmc=runner.output([args.cbmc, "--version"]), compiler=runner.output([compiler, "--version"]),
@@ -203,7 +203,7 @@ def main() -> int:
     finally:
         metadata["memory_events_end"] = cgroup("memory.events")
         metadata_file.write_text(json.dumps(metadata, indent=2) + "\n")
-    print(f"Week 2: {summary['verdict']}, {destination / 'summary.json'}", flush=True)
+    print(f"TLV255 boundary: {summary['verdict']}, {destination / 'summary.json'}", flush=True)
     return int(summary["verdict"] != "passed")
 
 

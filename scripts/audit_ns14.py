@@ -15,16 +15,15 @@ import zipfile
 
 import run_cbmc as runner
 from build_upstream import prepare_source
-from ns14_provenance import RECORD_TOOLS, verify_provenance
-from run_week2 import cgroup
-from run_week3 import partition_configs
+from ns14_provenance import collector_tool_hashes, verify_provenance
+from run_tlv255 import cgroup
+from run_sequences import partition_configs
 
 SPEC = json.loads((runner.ROOT / "config/ns14-audit.json").read_text())
 CONFIGS = partition_configs(SPEC["profile"], SPEC["capacity"], SPEC["maximum_length"], SPEC["strategy"])
 MODES = ("verify", "assumptions", "cover")
 GOALS = runner.cover_goal_names(SPEC["target"], SPEC["profile"], SPEC["capacity"], "arbitrary")
 HARNESS = Path("verification/upstream_harness.c")
-TOOLS = [runner.ROOT / "scripts" / name for name in RECORD_TOOLS]
 
 
 def require(condition, message):
@@ -84,10 +83,13 @@ def acquire(folder, timeout, workers):
     prepare_source()
     inputs = runner.source_inputs(SPEC["target"])
     hashes = {str(p): sha256(p) for p in inputs}
-    tools = {p.name: sha256(p) for p in TOOLS}
+    revision = runner.output(["git", "rev-parse", "HEAD"])
+    pinned_tools = collector_tool_hashes(runner.ROOT, revision)
+    tool_paths = [runner.ROOT / "scripts" / name for name in pinned_tools]
+    tools = {p.name: sha256(p) for p in tool_paths}
     index = {
         "schema": 1, "cbmc": version, "upstream": runner.upstream_commit(),
-        "git_head": runner.output(["git", "rev-parse", "HEAD"]), "platform": platform.platform(),
+        "git_head": revision, "platform": platform.platform(),
         "git_dirty": bool(runner.output(["git", "status", "--porcelain", "--untracked-files=no"])),
         "compiler": runner.output([os.getenv("CC", "cc"), "--version"]),
         "image_id": os.getenv("CBMC_IMAGE_ID"), "memory_max": cgroup("memory.max"),
@@ -102,7 +104,7 @@ def acquire(folder, timeout, workers):
         shutil.copyfile(snapshot / HARNESS, folder / HARNESS.name)
         collect_jobs(folder, index, snapshot, workers, timeout)
     require(all(sha256(p) == hashes[str(p)] for p in inputs), "Source changed during the study")
-    require(all(sha256(p) == tools[p.name] for p in TOOLS), "Runner changed during the study")
+    require(all(sha256(p) == tools[p.name] for p in tool_paths), "Runner changed during the study")
 
 
 def collect_jobs(folder, index, snapshot, workers, timeout):

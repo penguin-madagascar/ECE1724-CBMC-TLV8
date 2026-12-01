@@ -12,9 +12,9 @@ BASELINE_BUILD = build/baseline-$(shell uname -s)-$(shell uname -m)
 
 IMAGE ?= ece1724-cbmc:6.11.0-arm64
 MEMORY ?= 4g
-WEEK3_MEMORY ?= 8g
-WEEK3_TIMEOUT ?= 600
-WEEK3_MAX_BOUND ?= 16
+SEQUENCE_MEMORY ?= 8g
+SEQUENCE_TIMEOUT ?= 600
+SEQUENCE_MAX_BOUND ?= 16
 BUILDX_CONFIG ?= $(abspath build/docker-buildx)
 OSMO_SOURCE = $(abspath build/upstream/source)
 OSMO_NORMAL = $(abspath build/upstream/normal)
@@ -40,9 +40,9 @@ DOCKER_RUN = docker run --rm --platform linux/arm64 --memory="$(MEMORY)" --memor
 	check-baseline image upstream test-upstream test-tvlv-equivalence test-tvlv-equivalence-container \
 	verify-tvlv-equivalence verify-tvlv-equivalence-container \
 	check-container check \
-	evaluate-container evaluate evaluate-week2-container evaluate-week2 \
-	evaluate-week3-container evaluate-week3 reproduce-week4-sequence-container \
-	reproduce-week4-sequence replay-container replay clean
+	evaluate-container evaluate evaluate-tlv255-container evaluate-tlv255 \
+	evaluate-sequences-container evaluate-sequences reproduce-ns-sequence-container \
+	reproduce-ns-sequence replay-container replay clean
 
 build:
 	mkdir -p build
@@ -164,40 +164,40 @@ evaluate: image
 	mkdir -p build results
 	$(DOCKER_RUN) make evaluate-container TIMEOUT=$(TIMEOUT)
 
-evaluate-week2-container: upstream
-	$(PYTHON) scripts/run_week2.py --cbmc "$(CBMC)"
+evaluate-tlv255-container: upstream
+	$(PYTHON) scripts/run_tlv255.py --cbmc "$(CBMC)"
 
-evaluate-week2: MEMORY = 8g
-evaluate-week2: image
+evaluate-tlv255: MEMORY = 8g
+evaluate-tlv255: image
 	mkdir -p build results
-	$(DOCKER_RUN) env WEEK2_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
-		make evaluate-week2-container CBMC="$(CBMC)"
+	$(DOCKER_RUN) env TLV255_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
+		make evaluate-tlv255-container CBMC="$(CBMC)"
 
-evaluate-week3-container: upstream test-upstream
-	$(PYTHON) scripts/run_week3.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(WEEK3_MAX_BOUND)" --memory-bytes "$(WEEK3_MEMORY)"
+evaluate-sequences-container: upstream test-upstream
+	$(PYTHON) scripts/run_sequences.py --cbmc "$(CBMC)" --timeout "$(TIMEOUT)" --max-bound "$(SEQUENCE_MAX_BOUND)" --memory-bytes "$(SEQUENCE_MEMORY)"
 
-evaluate-week3: MEMORY = $(WEEK3_MEMORY)
-evaluate-week3: TIMEOUT = $(WEEK3_TIMEOUT)
-evaluate-week3: image
+evaluate-sequences: MEMORY = $(SEQUENCE_MEMORY)
+evaluate-sequences: TIMEOUT = $(SEQUENCE_TIMEOUT)
+evaluate-sequences: image
 	mkdir -p build results
-	$(DOCKER_RUN) make evaluate-week3-container TIMEOUT=$(TIMEOUT) WEEK3_MAX_BOUND=$(WEEK3_MAX_BOUND) WEEK3_MEMORY="$(MEMORY)" CBMC="$(CBMC)"
+	$(DOCKER_RUN) make evaluate-sequences-container TIMEOUT=$(TIMEOUT) SEQUENCE_MAX_BOUND=$(SEQUENCE_MAX_BOUND) SEQUENCE_MEMORY="$(MEMORY)" CBMC="$(CBMC)"
 
-reproduce-week4-sequence: MEMORY = 8g
-reproduce-week4-sequence: image
+reproduce-ns-sequence: MEMORY = 8g
+reproduce-ns-sequence: image
 	mkdir -p build results
-	$(DOCKER_RUN) env WEEK4_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
-		make reproduce-week4-sequence-container CBMC="$(CBMC)"
+	$(DOCKER_RUN) env NS_SEQUENCE_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$(IMAGE)")" \
+		make reproduce-ns-sequence-container CBMC="$(CBMC)"
 
-reproduce-week4-sequence-container:
+reproduce-ns-sequence-container:
 	@set -eu; \
 	platform=$$(uname -sm); \
 	memory=$$(cat /sys/fs/cgroup/memory.max); \
 	swap=$$(cat /sys/fs/cgroup/memory.swap.max); \
 	printf 'image=%s platform="%s" cpus=%s cpu.max="%s" memory.max=%s memory.swap.max=%s\n' \
-		"$${WEEK4_IMAGE_ID:?missing container image ID}" "$$platform" "$$(nproc)" \
+		"$${NS_SEQUENCE_IMAGE_ID:?missing container image ID}" "$$platform" "$$(nproc)" \
 		"$$(cat /sys/fs/cgroup/cpu.max)" "$$memory" "$$swap"; \
 	if [ "$$platform" != 'Linux aarch64' ] || [ "$$memory" != '8589934592' ] || [ "$$swap" != '0' ]; then \
-		echo 'Week 4 sequence reproduction requires Linux ARM64, 8 GiB of memory and zero swap.' >&2; \
+		echo 'NS IPv4 sequence reproduction requires Linux ARM64, 8 GiB of memory and zero swap.' >&2; \
 		exit 1; \
 	fi
 	$(MAKE) upstream
