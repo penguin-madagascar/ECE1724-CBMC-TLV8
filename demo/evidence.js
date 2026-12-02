@@ -2,7 +2,7 @@
 // Sources: the three report-linked summary.json files below; no CBMC rerun or probe data.
 // Raw evidence remains ignored; this small, interpreted snapshot is intended for version control.
 globalThis.TlvEvidence = {
-  "title": "Osmocom TLV 验证：实验快照",
+  "title": "Osmocom TLV verification results",
   "measuredRevision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
   "upstreamRevision": "73fed749b1e0ccb8f55226adab0f023561e51ed3",
   "environment": {
@@ -18,16 +18,16 @@ globalThis.TlvEvidence = {
   },
   "date": "2026-11-12",
   "directedScopes": {
-    "duplicate-smoke": "4≤N≤8，恰好两条 Tag 42 记录，每条载荷 0–2 字节",
+    "duplicate-smoke": "4 ≤ N ≤ 8 bytes, exactly two records with tag 42, each with a 0–2 byte payload",
     "tlv255": "N=256/257",
     "tvlv127": "N=128/129",
     "tvlv128": "N=130/131"
   },
-  "scopeNote": "精选自 docs/osmocom-results.md 的完整矩阵（63 项配置：25 项通过、0 项失败、38 项未解决）。单记录任意字节案例仅证明有限输入边界内输出的属性。大长度和重复记录案例保留明确约束；重复案例固定 Tag 与查询 Tag 为 42。证明、命名目标覆盖与假设可达性分别测量。超时或 SIGKILL 均为未解决，不能据此认定证明通过或发现上游缺陷。耗时和峰值 RSS 包含整个验证设置，不代表解析器运行成本。",
+  "scopeNote": "Of the 63 configurations in docs/osmocom-results.md, 25 passed, 0 failed and 38 remained unresolved. The single-record proofs cover arbitrary bytes up to the stated input bound. The long-payload and duplicate-tag cases constrain the inputs. In the duplicate case both the encoded and queried tags are fixed at 42. Proof, named-goal coverage and assumption reachability were measured separately. A timeout or SIGKILL leaves the result unresolved and supplies no evidence of an upstream defect. Wall time and peak RSS measure the complete verification job.",
   "runs": [
     {
       "id": "verify-osmo-one-tlv8-8-1-arbitrary",
-      "label": "TLV8 单记录，N ≤ 8",
+      "label": "TLV8 single record, N ≤ 8",
       "target": "osmo-one",
       "profile": "tlv8",
       "bound": 8,
@@ -42,11 +42,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 158728192,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "每个输入字节均不受约束；输出的全部 502 项安全、契约和循环展开属性通过。"
+      "note": "Every input byte was unconstrained. All 502 safety, contract and loop-unwinding properties passed."
     },
     {
       "id": "verify-osmo-one-ns-ipv4-8-1-arbitrary",
-      "label": "NS IPv4 单记录，N ≤ 8",
+      "label": "NS IPv4 single record, N ≤ 8",
       "target": "osmo-one",
       "profile": "ns-ipv4",
       "bound": 8,
@@ -61,11 +61,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 159141888,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "采用真实 NS IPv4 编码表，每个输入字节均不受约束；输出的全部 502 项属性通过。"
+      "note": "The proof used the upstream NS IPv4 tag table and left every input byte unconstrained. All 502 properties passed."
     },
     {
       "id": "verify-osmo-one-tlv8-16-1-arbitrary",
-      "label": "TLV8 单记录，N ≤ 16",
+      "label": "TLV8 single record, N ≤ 16",
       "target": "osmo-one",
       "profile": "tlv8",
       "bound": 16,
@@ -80,11 +80,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 167677952,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "每个输入字节均不受约束；输出的全部 502 项安全、契约和循环展开属性通过。"
+      "note": "Every input byte was unconstrained. All 502 safety, contract and loop-unwinding properties passed."
     },
     {
       "id": "verify-osmo-one-ns-ipv4-16-1-arbitrary",
-      "label": "NS IPv4 单记录，N ≤ 16",
+      "label": "NS IPv4 single record, N ≤ 16",
       "target": "osmo-one",
       "profile": "ns-ipv4",
       "bound": 16,
@@ -99,11 +99,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 167485440,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "采用真实 NS IPv4 编码表，每个输入字节均不受约束；输出的全部 502 项属性通过。"
+      "note": "The proof used the upstream NS IPv4 tag table and left every input byte unconstrained. All 502 properties passed."
     },
     {
       "id": "verify-osmo-sequence-tlv8-8-1-arbitrary",
-      "label": "TLV8 任意字节序列，K = 1",
+      "label": "Arbitrary TLV8 sequence, K = 1",
       "target": "osmo-sequence",
       "profile": "tlv8",
       "bound": 8,
@@ -116,11 +116,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 1093939200,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "本次验证达到 120 秒上限，尚未建立一般序列正确性证明。"
+      "note": "The proof reached its 120-second limit. Correctness for arbitrary sequences within this bound remained unresolved in this run."
     },
     {
       "id": "verify-osmo-sequence-tlv8-8-1-duplicate-smoke",
-      "label": "定向重复记录序列，K = 1",
+      "label": "Duplicate-tag sequence, K = 1",
       "target": "osmo-sequence",
       "profile": "tlv8",
       "bound": 8,
@@ -135,11 +135,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 1240236032,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "编码 Tag 与查询 Tag 均固定为 42。保留首次出现的记录，继续解析并丢弃后续重复记录；输出的全部 743 项属性通过。"
+      "note": "Both records and the query use tag 42. The parser retains the first record and counts the second without storing it. All 743 properties passed."
     },
     {
       "id": "verify-osmo-sequence-tlv8-8-2-duplicate-smoke",
-      "label": "定向重复记录序列，K = 2",
+      "label": "Duplicate-tag sequence, K = 2",
       "target": "osmo-sequence",
       "profile": "tlv8",
       "bound": 8,
@@ -152,11 +152,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 2039377920,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "达到 120 秒上限。K = 1 的结果不能证明 K = 2 时的正确性。"
+      "note": "The proof for K = 2 reached its 120-second limit. The completed proof applies only to K = 1."
     },
     {
       "id": "verify-osmo-one-ns-ipv4-129-1-tvlv127",
-      "label": "定向 TvLV 长度 127",
+      "label": "TvLV with a 127-byte payload",
       "target": "osmo-one",
       "profile": "ns-ipv4",
       "bound": 129,
@@ -171,11 +171,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 1208832000,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "头部和输入长度（128/129 字节）受约束；该定向边界结果不能推广为 N = 129 内任意字节的证明。"
+      "note": "The proof constrains the tag and length field and checks input lengths of 128 and 129 bytes. These results apply only to those boundary cases."
     },
     {
       "id": "verify-osmo-one-ns-ipv4-131-1-tvlv128",
-      "label": "定向 TvLV 长度 128",
+      "label": "TvLV with a 128-byte payload",
       "target": "osmo-one",
       "profile": "ns-ipv4",
       "bound": 131,
@@ -190,11 +190,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 1236815872,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "头部和输入长度（130/131 字节）受约束；该定向边界结果不能推广为 N = 131 内任意字节的证明。"
+      "note": "The proof constrains the tag and length field and checks input lengths of 130 and 131 bytes. These results apply only to those boundary cases."
     },
     {
       "id": "verify-osmo-sequence-tlv8-257-1-tlv255",
-      "label": "定向 TLV255 序列",
+      "label": "TLV255 sequence boundary",
       "target": "osmo-sequence",
       "profile": "tlv8",
       "bound": 257,
@@ -207,11 +207,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 4285145088,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-verify/20261112T071526-de22c487b7/summary.json",
-      "note": "接近 4 GiB 上限时被 SIGKILL 终止，未超时。完整矩阵记录了容器 OOM 终止；此次未完成的运行不能证明正确性或认定解析器缺陷。"
+      "note": "SIGKILL ended this run near the 4 GiB memory limit before the timeout. The container recorded out-of-memory kills across the full matrix. This run ended without a proof or a finding of a parser defect."
     },
     {
       "id": "cover-osmo-one-ns-ipv4-8-1-arbitrary",
-      "label": "NS IPv4 命名覆盖目标",
+      "label": "NS IPv4 coverage goals",
       "target": "osmo-one",
       "profile": "ns-ipv4",
       "bound": 8,
@@ -226,11 +226,11 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 158396416,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-cover/20261112T073959-9831e29189/summary.json",
-      "note": "预期的 17 个命名目标全部可达。覆盖单独测量，不构成内存安全或正确性证明。"
+      "note": "All 17 named coverage goals were reached. Memory safety and correctness are checked in a separate proof run."
     },
     {
       "id": "assumptions-osmo-sequence-tlv8-8-1-arbitrary",
-      "label": "序列假设可达性",
+      "label": "Sequence assumption reachability",
       "target": "osmo-sequence",
       "profile": "tlv8",
       "bound": 8,
@@ -245,7 +245,7 @@ globalThis.TlvEvidence = {
       "peakRssBytes": 855826432,
       "revision": "f58c5f1387a554900c8697bfe75ce1fd1fc40e3a",
       "source": "results/cbmc-assumptions/20261112T080320-bd607ba909/summary.json",
-      "note": "假设前后的 6 个目标（3 对）全部可达。这仅检查假设可达性；对应的证明运行仍未解决。"
+      "note": "All 6 goals were reached, one before and one after each assumption (3 pairs). The corresponding proof run remained unresolved."
     }
   ]
 };

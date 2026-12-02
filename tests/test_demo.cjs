@@ -13,7 +13,7 @@ test('the evidence snapshot identifies the complete directed duplicate input dom
     const { directedScopes, runs } = context.TlvEvidence;
     const duplicates = runs.filter(run => run.case === 'duplicate-smoke');
     assert.deepEqual(Array.from(duplicates, run => run.capacity).sort(), [1, 2]);
-    assert.equal(directedScopes['duplicate-smoke'], '4≤N≤8，恰好两条 Tag 42 记录，每条载荷 0–2 字节');
+    assert.equal(directedScopes['duplicate-smoke'], '4 ≤ N ≤ 8 bytes, exactly two records with tag 42, each with a 0–2 byte payload');
 });
 
 before(() => {

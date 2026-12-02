@@ -4,24 +4,25 @@
     const byId = id => document.getElementById(id);
     const hex = byte => byte.toString(16).padStart(2, '0').toUpperCase();
     const formatBytes = bytes => bytes.map(hex).join(' ');
-    const modeNames = { verify: '证明', cover: '覆盖', assumptions: '假设可达性' };
+    const quantity = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+    const modeNames = { verify: 'Proof', cover: 'Coverage', assumptions: 'Assumption reachability' };
     const state = { bytes: [], result: null, selected: 0, preset: 'duplicates', filter: 'verify', run: null };
     const presets = {
         tlv8: [
-            { id: 'duplicates', label: '重复 Tag', bytes: [42, 1, 11, 42, 1, 22, 42, 1, 33] },
-            { id: 'normal', label: '普通记录', bytes: [1, 2, 0xaa, 0xbb, 2, 0] },
-            { id: 'truncated', label: '载荷截断', bytes: [42, 3, 0xaa, 0xbb] },
-            { id: 'header', label: '头部截断', bytes: [42] },
-            { id: 'empty', label: '空输入', bytes: [] },
-            { id: 'maximum', label: '255 字节 Value', bytes: [42, 255, ...Array(255).fill(0x55)] },
+            { id: 'duplicates', label: 'Repeated tag', bytes: [42, 1, 11, 42, 1, 22, 42, 1, 33] },
+            { id: 'normal', label: 'Two records', bytes: [1, 2, 0xaa, 0xbb, 2, 0] },
+            { id: 'truncated', label: 'Truncated payload', bytes: [42, 3, 0xaa, 0xbb] },
+            { id: 'header', label: 'Truncated header', bytes: [42] },
+            { id: 'empty', label: 'Empty input', bytes: [] },
+            { id: 'maximum', label: '255-byte payload', bytes: [42, 255, ...Array(255).fill(0x55)] },
         ],
         'ns-ipv4': [
-            { id: 'mixed', label: '混合编码', bytes: [0, 0x81, 0xaa, 10, 0x55, 7, 0x12, 0x34] },
+            { id: 'mixed', label: 'Mixed encodings', bytes: [0, 0x81, 0xaa, 10, 0x55, 7, 0x12, 0x34] },
             { id: 'short127', label: 'TvLV 127', bytes: [0, 0xff, ...Array(127).fill(0x55)] },
             { id: 'long128', label: 'TvLV 128', bytes: [0, 0, 128, ...Array(128).fill(0x55)] },
-            { id: 'long-small', label: '长形式小长度', bytes: [1, 0, 1, 0x4d] },
-            { id: 'unknown', label: '未知 Tag', bytes: [12] },
-            { id: 'empty', label: '空输入', bytes: [] },
+            { id: 'long-small', label: 'Long form, short payload', bytes: [1, 0, 1, 0x4d] },
+            { id: 'unknown', label: 'Unknown tag', bytes: [12] },
+            { id: 'empty', label: 'Empty input', bytes: [] },
         ],
     };
 
@@ -73,9 +74,9 @@
         });
         const record = state.result.records[index];
         byId('selection-note').textContent = record
-            ? `记录 ${index + 1} · ${record.encoding} · [${record.offset}, ${record.end}) · Value [${record.valueOffset}, ${record.end})`
-            : state.result.error ? `失败记录起点 offset = ${state.result.error.offset} · 红色虚线标出未完成部分`
-                : '选择一条记录，查看它在输入缓冲区中的区间。';
+            ? `Record ${index + 1} · ${record.encoding} · [${record.offset}, ${record.end}) · Value [${record.valueOffset}, ${record.end})`
+            : state.result.error ? `The rejected record starts at offset ${state.result.error.offset}. Any remaining bytes have a dashed red outline.`
+                : 'Select a record to see its byte range in the input.';
     }
 
     function renderBytes() {
@@ -92,17 +93,17 @@
             const isError = result.error && index >= result.error.offset;
             const node = element('span', `byte ${info.role}${isError ? ' error-byte' : ''}`);
             node.dataset.record = info.record;
-            node.title = `偏移 ${index} · 0x${hex(byte)} · ${isError ? '失败记录' : info.role}`;
+            node.title = `Offset ${index} · 0x${hex(byte)} · ${isError ? 'rejected record' : info.role}`;
             node.append(element('span', 'offset', index.toString(16).padStart(3, '0')),
                 element('strong', '', hex(byte)), element('span', 'role', isError ? 'ERR' : info.label));
             return node;
         }));
-        if (!bytes.length) byId('byte-grid').append(element('p', 'byte-empty', '空缓冲区 · 没有可读取的字节'));
+        if (!bytes.length) byId('byte-grid').append(element('p', 'byte-empty', 'Empty buffer. There are no bytes to read.'));
     }
 
     function renderRecords() {
         const { result } = state;
-        byId('record-count').textContent = `${result.completedRecords} 条完整记录`;
+        byId('record-count').textContent = quantity(result.completedRecords, 'complete record');
         byId('records').replaceChildren(...result.records.map(record => {
             const button = element('button', `record${record.retained ? '' : ' dropped'}`);
             button.type = 'button';
@@ -111,20 +112,20 @@
             info.append(element('strong', '', `Tag ${hex(record.tag)} · L=${record.length}`),
                 element('small', '', `${record.encoding} · [${record.offset}, ${record.end})`));
             button.append(element('span', 'record-index', String(record.index + 1).padStart(2, '0')),
-                info, element('span', 'record-state', record.retained ? '保留' : '已解析 · 丢弃'));
+                info, element('span', 'record-state', record.retained ? 'Retained' : 'Parsed, then dropped'));
             button.addEventListener('click', () => selectRecord(record.index));
             return button;
         }));
-        if (!result.records.length) byId('records').append(element('p', 'empty-state', result.error ? '没有完整记录。' : '空序列包含 0 条记录。'));
+        if (!result.records.length) byId('records').append(element('p', 'empty-state', result.error ? 'No complete records.' : 'An empty sequence contains zero records.'));
     }
 
     function renderRetention(config) {
         const { result, bytes } = state;
-        byId('capacity-label').textContent = config.mode === 'one' ? '首条记录' : `K = ${config.capacity}`;
+        byId('capacity-label').textContent = config.mode === 'one' ? 'First record' : `K = ${config.capacity}`;
         byId('retained').replaceChildren();
         if (result.error) {
-            byId('retained').append(element('p', 'empty-state', '解析失败，不展示保留表。'));
-            byId('retention-note').textContent = '上游 API 未约定失败时的输出表内容。左侧仅解释模型已完成的前缀。';
+            byId('retained').append(element('p', 'empty-state', 'No retention table is shown for a rejected input.'));
+            byId('retention-note').textContent = 'The upstream API leaves output fields unspecified on error. The record list shows how far the model got before the error.';
             return;
         }
         const tags = [...new Set(result.retained.map(record => record.tag))].sort((a, b) => a - b);
@@ -136,14 +137,14 @@
                 const record = result.retained.find(item => item.tag === tag && item.slot === slot);
                 const row = element('div', `slot${record ? '' : ' absent'}`);
                 row.append(element('span', 'slot-label', `slot ${slot}`));
-                row.append(record ? element('code', '', record.length ? formatBytes(bytes.slice(record.valueOffset, Math.min(record.end, record.valueOffset + 12))) + (record.length > 12 ? ' …' : '') : '∅ 空 Value') : element('span', '', '未占用'));
+                row.append(record ? element('code', '', record.length ? formatBytes(bytes.slice(record.valueOffset, Math.min(record.end, record.valueOffset + 12))) + (record.length > 12 ? ' …' : '') : '∅ Empty value') : element('span', '', 'Unused'));
                 group.append(row);
             }
             byId('retained').append(group);
         }
-        if (!tags.length) byId('retained').append(element('p', 'empty-state', '没有需要保留的记录。'));
-        byId('retention-note').textContent = config.mode === 'one' ? 'Value 区间对应原输入；教学模型不复制上游指针。'
-            : `保留 ${result.retained.length} 条，解析后丢弃 ${result.dropped} 条。容量按 Tag 分别计算。`;
+        if (!tags.length) byId('retained').append(element('p', 'empty-state', 'No records to retain.'));
+        byId('retention-note').textContent = config.mode === 'one' ? 'The value range uses offsets into the input to represent the pointer returned by the C parser.'
+            : `Retained ${quantity(result.retained.length, 'record')} and dropped ${result.dropped} after parsing. Capacity applies separately to each tag.`;
     }
 
     function explainResult(config) {
@@ -152,13 +153,16 @@
         box.classList.toggle('error', Boolean(result.error));
         if (result.error) {
             const error = result.error;
-            const reason = error.kind === 'unknown' ? 'Tag 未在当前 NS IPv4 配置中定义'
-                : `${error.kind === 'header' ? '头部' : 'Value'}需要 ${error.needed} 字节，实际仅有 ${error.available} 字节`;
-            box.textContent = `返回 ${result.status}：${reason}。失败记录起点为偏移 ${error.offset}；即使该 Tag 的保留容量已满，也必须检查后续记录。`;
+            const reason = error.kind === 'unknown' ? 'The NS IPv4 profile does not define this tag.'
+                : `The ${error.kind === 'header' ? 'header' : 'payload'} needs ${quantity(error.needed, 'byte')}. The input supplies ${quantity(error.available, 'byte')}.`;
+            box.textContent = `Return value ${result.status}. ${reason} The rejected record starts at offset ${error.offset}.`;
+            if (config.mode === 'sequence') {
+                box.textContent += ' The parser checks each record even after all slots for its tag are full.';
+            }
         } else if (config.mode === 'one') {
-            box.textContent = `返回 ${result.status} 表示首条记录消耗的字节数。后续 ${result.trailing} 字节不属于本次单记录解析；该接口允许任意尾随数据。`;
+            box.textContent = `Return value ${result.status} counts the bytes consumed by the first record. The single-record API allows arbitrary trailing data. This input has ${quantity(result.trailing, 'trailing byte')}.`;
         } else {
-            box.textContent = `返回 ${result.status} 表示完整解析的记录总数，包括超出 K 后丢弃的重复记录。已消费 ${result.consumed} 字节，序列没有剩余尾部。`;
+            box.textContent = `Return value ${result.status} counts all complete records, including duplicates dropped after the first K occurrences of each tag. The sequence consumed all ${quantity(result.consumed, 'byte')}.`;
         }
     }
 
@@ -168,16 +172,16 @@
         try {
             state.bytes = TlvDemo.parseHex(byId('hex-input').value);
         } catch (error) {
-            const message = error instanceof RangeError ? '输入超过 512 字节，请缩短后再解析。' : '请输入完整的十六进制字节，例如 2A 01 0B；每组需包含偶数位，不能使用 0x 前缀。';
+            const message = error instanceof RangeError ? 'Shorten the input to 512 bytes or fewer.' : 'Enter complete hexadecimal bytes, such as 2A 01 0B. Use an even number of digits in each group and omit the 0x prefix.';
             byId('input-error').textContent = message;
             byId('input-error').hidden = false;
             byId('hex-input').setAttribute('aria-invalid', 'true');
             byId('truncate').disabled = true;
             byId('parse-status').className = 'status failed';
-            byId('parse-status').textContent = '输入格式有误';
-            byId('parse-description').textContent = '尚未解析';
+            byId('parse-status').textContent = 'Invalid input';
+            byId('parse-description').textContent = 'Not parsed';
             byId('byte-count').textContent = '—';
-            for (const id of ['byte-grid', 'records', 'retained']) byId(id).replaceChildren(element('p', 'empty-state', '请先修正输入格式。'));
+            for (const id of ['byte-grid', 'records', 'retained']) byId(id).replaceChildren(element('p', 'empty-state', 'Correct the input to see results.'));
             for (const id of ['selection-note', 'record-count', 'retention-note', 'contract-explanation']) byId(id).textContent = '';
             return;
         }
@@ -187,9 +191,9 @@
         state.result = TlvDemo.parse(state.bytes, config);
         state.selected = state.result.records.length ? Math.max(0, Math.min(state.selected, state.result.records.length - 1)) : -1;
         byId('parse-status').className = `status ${state.result.error ? 'failed' : 'passed'}`;
-        byId('parse-status').textContent = state.result.error ? `解析拒绝 · ${state.result.status}` : '解析成功';
-        byId('parse-description').textContent = config.mode === 'one' ? '单条记录 · 返回消耗字节数' : '完整序列 · 返回记录总数';
-        byId('byte-count').textContent = `${state.bytes.length} bytes`;
+        byId('parse-status').textContent = state.result.error ? `Input rejected · ${state.result.status}` : 'Input accepted';
+        byId('parse-description').textContent = config.mode === 'one' ? 'Single record · returns bytes consumed' : 'Full sequence · returns record count';
+        byId('byte-count').textContent = quantity(state.bytes.length, 'byte');
         renderBytes();
         renderRecords();
         renderRetention(config);
@@ -198,11 +202,11 @@
     }
 
     function runName(run) {
-        return `${run.profile === 'tlv8' ? 'TLV8' : 'NS IPv4'} · ${run.target === 'osmo-one' ? '单记录' : '序列'}`;
+        return `${run.profile === 'tlv8' ? 'TLV8' : 'NS IPv4'} · ${run.target === 'osmo-one' ? 'Single record' : 'Sequence'}`;
     }
 
     function caseName(run) {
-        return { arbitrary: '任意字节', 'duplicate-smoke': '定向重复', tlv255: '定向 TLV255', tvlv127: '定向 TvLV127', tvlv128: '定向 TvLV128' }[run.case] || run.case;
+        return { arbitrary: 'Arbitrary bytes', 'duplicate-smoke': 'Directed duplicates', tlv255: 'Directed TLV255', tvlv127: 'Directed TvLV127', tvlv128: 'Directed TvLV128' }[run.case] || run.case;
     }
 
     function runScope(run) {
@@ -224,15 +228,15 @@
         byId('cost-note').textContent = run.note;
         byId('provenance').replaceChildren();
         for (const [label, value] of [
-            ['配置', `${run.target} / ${run.profile} / ${run.case}`],
-            ['测量版本', run.revision], ['原始摘要（仓库相对路径）', run.source],
-            ['环境', `Linux ARM64 · CBMC ${TlvEvidence.environment.cbmc}`],
+            ['Configuration', `${run.target} / ${run.profile} / ${run.case}`],
+            ['Measured revision', run.revision], ['Raw summary (repository path)', run.source],
+            ['Environment', `Linux ARM64 · CBMC ${TlvEvidence.environment.cbmc}`],
         ]) byId('provenance').append(element('dt', '', label), element('dd', '', value));
     }
 
     function renderEvidence() {
         const runs = TlvEvidence.runs.filter(run => run.mode === state.filter);
-        byId('shown-count').textContent = `精选 ${runs.length} 项`;
+        byId('shown-count').textContent = quantity(runs.length, 'selected run');
         document.querySelectorAll('[data-filter]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter)));
         byId('evidence-rows').replaceChildren(...runs.map(run => {
             const row = element('tr');
@@ -244,15 +248,15 @@
             button.addEventListener('click', () => selectRun(run));
             config.append(button);
             const verdict = element('td');
-            verdict.append(element('span', `status ${run.verdict}`, { passed: '通过', failed: '失败', unresolved: '未解决' }[run.verdict]));
+            verdict.append(element('span', `status ${run.verdict}`, { passed: 'Passed', failed: 'Failed', unresolved: 'Unresolved' }[run.verdict]));
             const counts = Object.values(run.statusCounts).reduce((sum, count) => sum + count, 0);
             row.append(config, verdict, element('td', '', counts ? String(counts) : '—'), element('td', '', `${run.wallSeconds.toFixed(2)} s`));
             return row;
         }));
         byId('evidence-mode-note').textContent = {
-            verify: '通过要求全部已输出的安全、契约和循环展开断言成立；超时或进程终止均为未解决。',
-            cover: '路径覆盖表示命名目标可达，不等同于内存安全或格式正确性证明。',
-            assumptions: '假设前后的目标可达说明约束未排除全部执行；不等同于安全证明。',
+            verify: 'A passing proof satisfies every reported safety, contract and loop-unwinding assertion. A timeout or a killed process leaves the result unresolved.',
+            cover: 'Coverage checks which named goals a run can reach. Separate proof runs check memory safety and format conformance.',
+            assumptions: 'Reaching both goals, one before and one after an assumption, shows that at least one execution satisfies it. A separate proof checks safety.',
         }[state.filter];
         selectRun(runs.find(run => run.id === state.run) || runs[0]);
     }
@@ -289,8 +293,8 @@
     });
 
     // These totals describe the complete reviewed matrix, not the selected rows.
-    byId('study-summary').innerHTML = '<span><strong>63</strong>项实验</span><span><strong>25</strong>通过</span><span><strong>38</strong>未解决</span><span><strong>0</strong>失败</span><span class="summary-context">完整矩阵 · Linux ARM64 · 120 s / 4 GiB</span>';
-    byId('scope-note').textContent = `展示 ${TlvEvidence.runs.length} 项精选实验；完整统计来自 docs/osmocom-results.md，测量版本 ${TlvEvidence.measuredRevision.slice(0, 7)}。证明仅覆盖各自输入上界与假设；大长度与重复 Tag 案例有定向约束。未解决不表示已证明安全，也不表示发现上游缺陷。耗时与内存包含整个验证设置，非解析器运行性能。`;
+    byId('study-summary').innerHTML = '<span><strong>63</strong> runs</span><span><strong>25</strong> passed</span><span><strong>38</strong> unresolved</span><span><strong>0</strong> failed</span><span class="summary-context">Full matrix · Linux ARM64 · 120 s / 4 GiB</span>';
+    byId('scope-note').textContent = `Showing ${quantity(TlvEvidence.runs.length, 'selected run')} from the full matrix in docs/osmocom-results.md at revision ${TlvEvidence.measuredRevision.slice(0, 7)}. Each proof applies within its input bound and assumptions. The long-payload and repeated-tag cases use additional constraints. An unresolved result leaves the property open. Time and memory figures measure the entire verification run.`;
     renderPresets();
     renderParse();
     renderEvidence();
