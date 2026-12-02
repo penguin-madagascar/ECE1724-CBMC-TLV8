@@ -63,6 +63,9 @@ def verify_provenance(index: dict, repo: Path) -> str:
     Returns the harness digest from the collector commit. Git paths come from
     the project input list or the committed collector, independently of the index.
     """
+    schema = index.get("schema")
+    if type(schema) is not int or schema not in (1, 2):
+        raise ValueError("Unsupported NS14 index schema")
     revision = index.get("git_head")
     if (index.get("git_dirty") is not False or not isinstance(revision, str)
             or not re.fullmatch("[0-9a-f]{40}", revision)):
@@ -80,7 +83,11 @@ def verify_provenance(index: dict, repo: Path) -> str:
     if (lock["sha256"] != ARCHIVE_SHA256 or lock["commit"] != UPSTREAM_REVISION
             or index.get("upstream") != UPSTREAM_REVISION):
         raise ValueError("Unexpected NS14 upstream archive or revision")
-    if index.get("tool_sha256") != tools:
+    if schema == 1:
+        tools_match = index.get("tool_sha256") == tools and "tool_inventory_sha256" not in index
+    else:
+        tools_match = index.get("tool_inventory_sha256") == inventory_digest(tools) and "tool_sha256" not in index
+    if not tools_match:
         raise ValueError("Collector tool inventory differs from the recorded Git commit")
 
     hashes = index.get("source_hashes")

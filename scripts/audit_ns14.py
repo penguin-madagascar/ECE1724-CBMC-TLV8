@@ -15,7 +15,7 @@ import zipfile
 
 import run_cbmc as runner
 from build_upstream import prepare_source
-from ns14_provenance import collector_tool_hashes, verify_provenance
+from ns14_provenance import collector_tool_hashes, inventory_digest, verify_provenance
 from run_tlv255 import cgroup
 from run_sequences import partition_configs
 
@@ -88,14 +88,14 @@ def acquire(folder, timeout, workers):
     tool_paths = [runner.ROOT / "scripts" / name for name in pinned_tools]
     tools = {p.name: sha256(p) for p in tool_paths}
     index = {
-        "schema": 1, "cbmc": version, "upstream": runner.upstream_commit(),
+        "schema": 2, "cbmc": version, "upstream": runner.upstream_commit(),
         "git_head": revision, "platform": platform.platform(),
         "git_dirty": bool(runner.output(["git", "status", "--porcelain", "--untracked-files=no"])),
         "compiler": runner.output([os.getenv("CC", "cc"), "--version"]),
         "image_id": os.getenv("CBMC_IMAGE_ID"), "memory_max": cgroup("memory.max"),
         "swap_max": cgroup("memory.swap.max"), "timeout_seconds": timeout, "workers": workers,
         "source_hashes": {p.relative_to(runner.ROOT).as_posix(): hashes[str(p)] for p in inputs},
-        "tool_sha256": tools, "jobs": {},
+        "tool_inventory_sha256": inventory_digest(tools), "jobs": {},
     }
     verify_provenance(index, runner.ROOT)
     with tempfile.TemporaryDirectory(prefix="ns14-inputs-") as temporary:
@@ -150,7 +150,7 @@ def check(folder, expected_index=None):
     index_path = folder / "index.json"
     index = (read_report(index_path, expected_index) if expected_index else
              json.loads(index_path.read_bytes()))
-    require(index["schema"] == 1 and index["upstream"] == SPEC["upstream_commit"]
+    require(index["upstream"] == SPEC["upstream_commit"]
             and index["cbmc"].split()[0] == SPEC["cbmc_version"], "Unexpected evidence version")
     harness = folder / HARNESS.name
     require(sha256(harness) == verify_provenance(index, runner.ROOT), "Harness SHA-256 mismatch")

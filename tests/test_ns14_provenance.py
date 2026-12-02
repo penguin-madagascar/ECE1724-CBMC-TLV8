@@ -43,7 +43,8 @@ class ProvenanceTests(unittest.TestCase):
         mock_groups = patch.dict(provenance.EXTERNAL_INVENTORIES, groups, clear=True)
         mock_groups.start()
         self.addCleanup(mock_groups.stop)
-        self.index = {"git_head": self.revision, "git_dirty": False, "upstream": provenance.UPSTREAM_REVISION,
+        self.index = {"schema": 1, "git_head": self.revision, "git_dirty": False,
+                      "upstream": provenance.UPSTREAM_REVISION,
                       "source_hashes": inputs, "tool_sha256": {
                           p.name: digest(p.read_bytes()) for p in (self.root / "scripts").glob("*.py")}}
         (self.root / "scripts/collection.py").rename(self.root / "scripts/run_sequences.py")
@@ -70,6 +71,23 @@ class ProvenanceTests(unittest.TestCase):
         result = provenance.verify_provenance(self.index, self.root)
         self.assertEqual(result, self.index["source_hashes"]["verification/upstream_harness.c"])
         self.assertFalse((self.root / "build").exists())
+
+    def test_compact_tool_inventory_authenticates_the_same_filenames_and_contents(self):
+        compact = dict(self.index, schema=2)
+        tools = compact.pop("tool_sha256")
+        compact["tool_inventory_sha256"] = provenance.inventory_digest(tools)
+        self.assertEqual(provenance.verify_provenance(compact, self.root),
+                         provenance.verify_provenance(self.index, self.root))
+        substituted = dict(tools)
+        substituted["other.py"] = substituted.pop("collection.py")
+        for override in ({"tool_inventory_sha256": provenance.inventory_digest(substituted)},
+                         {"tool_inventory_sha256": tools}, {"tool_inventory_sha256": "0" * 64},
+                         {"tool_sha256": tools}, {"schema": 1}):
+            with self.subTest(override=override), self.assertRaisesRegex(ValueError, "tool inventory"):
+                provenance.verify_provenance(compact | override, self.root)
+        for schema in (None, True, "1", 2.0, 3):
+            with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "schema"):
+                provenance.verify_provenance(compact | {"schema": schema}, self.root)
 
     def test_tool_inventory_tracks_the_new_collector_and_source_preparation(self):
         current = copy.deepcopy(self.index)
