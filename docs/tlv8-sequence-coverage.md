@@ -1,18 +1,17 @@
 # TLV8 sequence coverage through nine bytes at K=2
 
-On November 20, 2026, the remaining coverage partition completed for the
-pinned Osmocom TLV8 sequence parser with two slots per tag. Combining that
-one run with the November 16 records establishes complete proof, coverage
-and assumption evidence for every input length from zero through nine bytes.
-The original 600-second budget established all three checks through seven
-bytes. The nine-byte result uses an extended budget for one coverage job.
+For the pinned Osmocom TLV8 sequence parser with two slots per tag, proof,
+coverage and assumption checks are complete for every length from zero
+through nine bytes. With 600 seconds per job, all three checks completed
+through seven bytes. One eight-byte coverage job needed a 1,800-second budget
+to establish the nine-byte bound.
 [Sequence results](verification-study.md#sequence-results)
 
-## The missing partition
+## Coverage at eight bytes and slot zero
 
 The partition fixes the input length to eight bytes and queries slot zero
 (the first retained occurrence). All input bytes and the queried tag remain
-arbitrary. The two new attempts repeated the original CBMC command exactly.
+arbitrary. All three attempts used the same CBMC command.
 The runner enforced the time budget outside CBMC.
 
 | Attempt | Budget (s) | Outcome | Wall (s) | Peak RSS (MiB) |
@@ -30,7 +29,7 @@ completeness for each partition and reachability across their union.
 
 ## Evidence for the bound
 
-| Check through nine bytes | November 16 | With the replacement coverage record |
+| Check through nine bytes | 600 s per job | With 1,800 s for eight bytes, slot zero |
 |---|---|---|
 | Proof | 22/22 passed | 22/22 passed |
 | Coverage | 21/22 complete inventories | 22/22 complete inventories |
@@ -41,7 +40,7 @@ The 22 partitions cover both query slots. Length zero has separate NULL and
 non-NULL inputs for each slot. The audit matched the partition keys, CBMC
 arguments and source hashes, verified all static and expected dynamic proof
 properties, checked the before/after assumption goals, and mapped raw coverage
-IDs back to their labels in the historical harness. The November 16 manifest
+IDs back to their labels in the harness used for that run. The November 16 manifest
 and metadata retain their original hashes. Proof through ten bytes remains
 unresolved for this profile and capacity.
 
@@ -66,17 +65,17 @@ python3 scripts/run_cbmc.py cover --target osmo-sequence --profile tlv8 \
   --exact-length 8 --query-slot 0 --timeout 1800
 ```
 
-Both follow-up runs used CBMC 6.11.0 and image
+The two November 20 runs used CBMC 6.11.0 and image
 `sha256:2d4a4e581dfa3747401fb66ed27de0cdf1b73a6ae1582bd66af7ed2779b7d866`.
-The original image ID was unavailable locally. All 211 recorded package
+The November 16 image was unavailable locally. All 211 recorded package
 versions, the three verification-script hashes and all 238 source/header
-hashes matched the historical measurement, including the original parser at
+hashes matched the November 16 measurement, including the original parser at
 `73fed749b1e0ccb8f55226adab0f023561e51ed3`. Both attempts recorded zero OOM
 kills. Wall times use the runner's monotonic clock.
 
 The two raw coverage runs are in
 `results/cbmc-cover/20261120T061740-6ba99371e9/` and
-`results/cbmc-cover/20261120T075738-ba48781a6b/`. The follow-up run
-`20261120T061317Z-5ruoqn9b` recorded the configuration, resource counters,
+`results/cbmc-cover/20261120T075738-ba48781a6b/`. Run `20261120T061317Z-5ruoqn9b`
+recorded the configuration, resource counters,
 proof audit (`proof-audit.json`) and coverage audit (`prefix-audit.json`).
 These local result directories are Git-ignored.

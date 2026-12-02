@@ -15,9 +15,9 @@ these results with the larger-budget measurements. [Verification study](verifica
 
 All 63 configurations were attempted: **25 passed, 0 failed, 38 unresolved**.
 Unresolved outcomes comprise 26 timeouts and 12 non-timeout SIGKILL terminations
-near the 4 GiB limit. The container recorded 12 cgroup OOM kills by the final
-directed-sequence stage. `make evaluate` exited 2 because unresolved results
-propagate through Make; this is distinct from the successful `make check`.
+near the 4 GiB limit. The container recorded 12 cgroup OOM kills across the
+matrix. The unresolved runs caused `make evaluate` to exit with status 2.
+The separate regression target, `make check`, passed.
 
 Seven proof configurations completed: both small single-record profiles at
 both bounds, directed TvLV127 and TvLV128, and the directed tag-42 duplicate
@@ -108,10 +108,9 @@ expected named goals, and assumption results require consistent total/covered
 counts, unique identifiers, and complete before/after pairs. No timeout or
 incomplete process output is interpreted as a proof or an upstream defect.
 
-The first study adapter used a nested GNU range initializer for its uniform
-TLV8 table. A naturally generated tag-252 counterexample disagreed with native
-execution. An isolated language-feature reproduction showed native GCC and CBMC
-6.11.0 interpreting that initializer differently. The adapter now initializes
+A discrepancy for tag 252 was traced to a nested GNU range initializer in
+the study adapter. An isolated reproduction showed that GCC and CBMC 6.11.0
+interpreted the initializer differently. The adapter initializes
 the complete table explicitly in a constructor, with a checked 257 unwind bound.
 The retained `tlv8-tag252` native fixture passes. This finding concerns frontend/
 integration modeling and is not classified as an Osmocom parser defect.
@@ -134,8 +133,8 @@ The first two commands use the pinned Linux container. `make check-baseline`
 requires the host macOS tools. Evaluation returns nonzero if any configuration
 fails or remains unresolved, while still attempting the remaining matrix. Raw
 JSON, stderr, commands, hashes, versions, bounds, resource data, and verdicts
-remain in unique ignored result directories. Approved regression fixtures and
-this interpreted report are tracked; raw experimental logs are not.
+remain in unique ignored result directories. The repository includes the
+regression fixtures and this report. The raw matrix logs are local artifacts.
 
 ## Detailed proof matrix
 

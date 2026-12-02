@@ -1,11 +1,11 @@
 # NS TvLV128 followed by TV at K=1
 
-The original matrix exhausted its 4 GiB memory budget on this two-record NS
-IPv4 case. The follow-up checks the same directed wire domain in two
-fixed-length partitions. Both use the original libosmocore 1.14.2
+The 4 GiB matrix exhausted its memory budget on this two-record NS IPv4 case.
+Partitioning the same directed wire domain by total length yields two proofs.
+Both use the original libosmocore 1.14.2
 `tlv_parse2`, its IPv4 NS definition and the project's independent reference
 parser. Each tag has one output slot and both initial LV prefixes are
-disabled. [Original matrix](osmocom-results.md) · [Sequence contract](upstream-contract.md)
+disabled. [Verification matrix](osmocom-results.md) · [Sequence contract](upstream-contract.md)
 
 | Total wire size | Last record | Expected parser result |
 |---|---|---|

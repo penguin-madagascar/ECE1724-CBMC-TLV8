@@ -39,4 +39,4 @@ The proof command writes a new directory under `results/tvlv-equivalence/` conta
 
 The measured run was `20261121T025252-411345914f` on clean project revision `943574d`, with CBMC 6.11.0 on Linux ARM64, an 8 GiB cgroup limit and zero additional swap. Image ID `sha256:5037ed852a198d9750585b04b33e6cb2e5c9019ad1faf148b83ed8663425d726`. Upstream revision `73fed749b1e0ccb8f55226adab0f023561e51ed3`.
 
-The earlier 0–8 byte pilot is retained as `20261121T024019-2505892629` on revision `76eece9`. That harness checked each byte in a loop and produced 680 and 681 successful properties for the respective entries. [Pilot report](https://github.com/penguin-madagascar/ECE1724-CBMC-TLV8/blob/f547cef/docs/tvlv-equivalence.md)
+A comparison run for lengths 0–8 bytes is recorded as `20261121T024019-2505892629` on revision `76eece9`. That harness checked each byte in a loop and produced 680 and 681 successful properties for the respective entries. [0–8 byte measurements](https://github.com/penguin-madagascar/ECE1724-CBMC-TLV8/blob/f547cef/docs/tvlv-equivalence.md)

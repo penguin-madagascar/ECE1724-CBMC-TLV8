@@ -30,8 +30,8 @@ The runner downloads the pinned archive on first use. For offline use, place
 with test adapters for its dependencies and the two parser profiles.
 
 Each run writes a JSON summary under `results/defect-detection/`. On supported
-POSIX and Windows hosts, the guard-page test makes 111 parser calls. The original
-102 calls exercise prefixes of length 0–16 under both profiles. Nine more calls
+POSIX and Windows hosts, the guard-page test makes 111 parser calls. Of these,
+102 exercise prefixes of length 0–16 under both profiles. The remaining nine
 use complete TLV8, 127-byte short TvLV and 128-byte long TvLV records ending at
 the page boundary. For each record, the single-record API must report its exact
 wire size and tag. The sequence API must report one record at both capacities.
@@ -56,8 +56,8 @@ expected property. The same run passed 871 upstream/reference fixtures, 2,688
 single-record TvLV pairs, 2,688 pairs with a TV suffix and 102 guard-page
 calls. The guard-page result covers the specific inputs executed on that host.
 
-The earlier CBMC study proved the TvLV equivalence relation for arbitrary
+CBMC proved the TvLV equivalence relation for arbitrary
 payloads in the stated domain. Its single-record and sequence entries passed
-702 and 703 properties, respectively. The native command runs concrete examples
-and leaves the earlier proof measurements as the source for those counts.
+702 and 703 properties, respectively. The native command exercises the same
+encodings with concrete payloads.
 [Formal TvLV results](tvlv-equivalence.md) · [Encoding properties and bounds](encoding-proof-map.md)

@@ -54,7 +54,7 @@ build cache and keeps experimental results. [Toolchain and source pins](config/u
 | Command | Experiment |
 | --- | --- |
 | `make image` | Build the Linux ARM64 toolchain image. |
-| `make evaluate` | Run proof, coverage and assumption checks for the original parser matrix. |
+| `make evaluate` | Run proof, coverage and assumption checks for the 63-configuration parser matrix. |
 | `make evaluate-tlv255` | Check the complete 257-byte TLV255 record and its 256-byte truncation. |
 | `make evaluate-sequences` | Verify arbitrary sequences across both profiles and capacities, partitioning by length and queried slot if needed. |
 | `make reproduce-ns-sequence` | Reproduce the NS IPv4 sequence run at *K* = 1 through eight bytes. |
@@ -66,7 +66,7 @@ per configuration. For a different budget, use `make evaluate MEMORY=8g TIMEOUT=
 The TLV255 and arbitrary-sequence studies default to 8 GiB and 600 seconds per job.
 `SEQUENCE_MEMORY`, `SEQUENCE_TIMEOUT` and `SEQUENCE_MAX_BOUND` configure the sequence study.
 For example, `make evaluate-sequences SEQUENCE_MAX_BOUND=6` requests verification through six bytes
-after the eight-byte strategy pilots. A timeout leaves the outcome unresolved
+after the eight-byte strategy comparisons. A timeout leaves the outcome unresolved
 and makes the evaluation command exit nonzero. [Matrix results](docs/osmocom-results.md) · [Reproduction details](docs/verification-study.md#reproduction)
 
 The host-side command `make test-defect-detection` requires Python 3.10+ and
@@ -89,9 +89,9 @@ The audit checks the input provenance, digests and 64 raw reports. The 16
 partitions cover every positive input length through 14 and both representations
 of empty input. Together they reach all 15 coverage goals. Exactly 14 bytes
 reaches 13 of them because the two empty-input goals require length zero.
-[Evidence archive and reproduction instructions](docs/ns14-followup.md)
+[Evidence archive and reproduction instructions](docs/ns-ipv4-sequence-bounds.md)
 
-New NS14 recordings include user and system CPU time in seconds and peak
+The NS14 recorder captures user and system CPU time in seconds and peak
 resident memory in bytes for each job, alongside elapsed wall time.
 
 CBMC proof runs check the static property list, applicable output contracts and
@@ -108,7 +108,7 @@ decoder uses a JavaScript model. The evidence panel displays 12 selected
 measurements from the 63-job CBMC matrix, with the input bounds, verdict,
 runtime, memory use and source for each job. To serve the demo locally, run
 `make demo` and open `http://127.0.0.1:8080`. `DEMO_PORT` selects another port,
-and `make test-demo` runs the model tests with Node.js. [Open the demo](demo/index.html) · [Source of displayed measurements](docs/osmocom-results.md)
+and `make test-demo` runs the model tests with Node.js. [Open TLV Lab](demo/index.html) · [Parser explorer guide](docs/parser-explorer.md) · [Recorded matrix](docs/osmocom-results.md)
 
 ## Upstream source and license
 

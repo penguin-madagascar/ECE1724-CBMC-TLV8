@@ -94,7 +94,7 @@ passed, 26 timed out and 12 terminated with SIGKILL. The cgroup recorded
 12 OOM kills. All three combined TLV255 jobs timed out. The focused experiment
 at `8a2a4b3` used 8 GiB and 600 seconds per job. It tried both lengths together
 before splitting modes that exhausted their budget. Those two lengths exhaust
-this particular directed domain. [Initial matrix and per-job measurements](osmocom-results.md)
+this particular directed domain. [Verification matrix and per-job measurements](osmocom-results.md)
 
 At 256 bytes the last payload byte is missing and the parser must return −2.
 At 257 bytes it must return 257, report length 255 and point two bytes into
@@ -121,7 +121,7 @@ and results agreed at each length. Neither container recorded an OOM kill.
 
 Here *N* is the largest input length for which every length from zero through
 *N* is covered, including both pointer representations for an empty input.
-*K* is the number of occurrences stored per tag. The original serial study
+*K* is the number of occurrences stored per tag. The serial sequence study
 gave each job 600 seconds. The last column incorporates focused runs that
 allowed up to 1,800 seconds for individual jobs.
 
@@ -146,8 +146,9 @@ Four strategies were tried for the full eight-byte TLV8 domain with two slots.
 The default, formula slicing, slicing with an array-field threshold of 256,
 and slicing without array-field sensitivity each timed out near 600 seconds.
 Their peak RSS values were 1,810.1, 1,538.0, 1,675.0 and 1,683.2 MiB,
-respectively. The experiment skipped each strategy's NS pilot after the TLV8
-timeout, then used its predefined formula-slicing fallback for partitioned jobs.
+respectively. The TLV8 timeouts triggered the study’s fallback rule. It skipped the
+corresponding NS strategy comparisons and used formula slicing for the
+partitioned jobs.
 
 Of 1,392 manifest entries, 221 distinct jobs ran and 1,171 were never
 attempted. The table totals wall and CPU seconds by mode and reports the
@@ -167,7 +168,7 @@ Focused runs extended two of the four fully checked bounds.
   The eight-byte, slot-zero job still lacked its complete coverage inventory.
   It finished in 1,014.897 seconds under the extended budget, reporting 11 of
   14 goals reached. Other partitions witnessed the two empty-input goals and
-  the slot-one goal. [TLV8 coverage evidence](tlv8-k2-coverage-followup.md)
+  the slot-one goal. [TLV8 coverage evidence](tlv8-sequence-coverage.md)
 - At NS IPv4 *K* = 1, an extended 14-byte proof passed 688 properties.
   The corresponding coverage job reached the 13 goals available to nonempty
   inputs. An independent run across all 16 partitions supplied 64 raw reports,
@@ -175,7 +176,7 @@ Focused runs extended two of the four fully checked bounds.
   reached assumption goals. Its collector used a 7 GiB container, zero swap,
   three workers and 1,800 seconds per job. The bundled archive contains this
   independent measurement. The original 14-byte run is documented separately
-  by its index digest. [NS IPv4 evidence and audit](ns14-followup.md)
+  by its index digest. [NS IPv4 evidence and audit](ns-ipv4-sequence-bounds.md)
 
 Directed studies ask different questions about longer sequences. The NS TvLV
 paired proof compares short and long length representations for all shared
@@ -195,7 +196,7 @@ harness and oracle. Each table entry represents one observed run.
 
 | Command | Check |
 |---|---|
-| `make check-baseline` | Host-native and sanitizer cases plus the prototype's proof, coverage and assumption checks. |
+| `make check-baseline` | Host-native and sanitizer cases plus the C11 baseline's proof, coverage and assumption checks. |
 | `make check` | Linux build, ordinary and sanitized regressions, runner tests and three upstream smoke proofs. |
 | `make evaluate` | 63-job upstream matrix at the default 4 GiB and 120 seconds per configuration. |
 | `make evaluate-tlv255` | Directed single-record experiment with a 255-byte payload. |
@@ -206,8 +207,8 @@ harness and oracle. Each table entry represents one observed run.
 `SEQUENCE_MEMORY`, `SEQUENCE_TIMEOUT` and `SEQUENCE_MAX_BOUND` select the
 sequence study's budget and domain. For example,
 `make evaluate-sequences SEQUENCE_MAX_BOUND=6` limits domain expansion to six bytes while retaining the
-eight-byte strategy pilots. A nonzero evaluation status can indicate unresolved
-jobs. The historical 600-second sequence run returned Make status 2.
+eight-byte strategy comparisons. A nonzero evaluation status can indicate unresolved
+jobs. The 600-second sequence measurement returned Make status 2.
 
 The NS IPv4 eight-byte repeat at `4c757b7` used the same CBMC options and
 matched all 686 static properties and five additional unwinding assertions of
@@ -232,7 +233,7 @@ The same check passed all 502 properties after the adapter correction.
 
 ### Locating the measurements
 
-Older raw outputs can be identified below by UTC run ID in a retained
+The table identifies each measurement by UTC run ID in a retained
 `results/` directory. These local outputs are Git-ignored. The linked NS IPv4
 archive, its manifest and its collector revision allow a reader to check that
 measurement directly from the repository.
