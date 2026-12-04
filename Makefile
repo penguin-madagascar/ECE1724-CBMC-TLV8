@@ -81,6 +81,17 @@ evaluate-seeded-duplicates-container:
 	$(PYTHON) scripts/build_upstream.py normal
 	$(PYTHON) scripts/run_seeded_duplicates.py
 
+CROSS_JOBS ?= 2
+CROSS_TIMEOUT ?= 600
+.PHONY: verify-cross-capacity verify-cross-capacity-container
+verify-cross-capacity: image
+	mkdir -p build results
+	$(DOCKER_RUN) make verify-cross-capacity-container CROSS_JOBS=$(CROSS_JOBS) CROSS_TIMEOUT=$(CROSS_TIMEOUT)
+
+verify-cross-capacity-container:
+	$(PYTHON) scripts/build_upstream.py normal
+	$(PYTHON) scripts/check_cross_capacity.py --jobs $(CROSS_JOBS) --timeout $(CROSS_TIMEOUT)
+
 verify-smoke:
 	CC="$(CC)" $(PYTHON) scripts/run_cbmc.py verify --cbmc "$(CBMC)" --timeout "$(TIMEOUT)"
 
