@@ -54,6 +54,7 @@ build cache and keeps experimental results. [Toolchain and source pins](config/u
 | Command | Experiment |
 | --- | --- |
 | `make image` | Build the Linux ARM64 toolchain image. |
+| `make evaluate-seeded-duplicates` | Check two edits to duplicate-tag handling with CBMC and replay each witness against the original and edited parsers. |
 | `make evaluate` | Run proof, coverage and assumption checks for the 63-configuration parser matrix. |
 | `make evaluate-tlv255` | Check the complete 257-byte TLV255 record and its 256-byte truncation. |
 | `make evaluate-sequences` | Verify arbitrary sequences across both profiles and capacities, partitioning by length and queried slot if needed. |

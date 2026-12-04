@@ -61,3 +61,50 @@ payloads in the stated domain. Its single-record and sequence entries passed
 702 and 703 properties, respectively. The native command exercises the same
 encodings with concrete payloads.
 [Formal TvLV results](tvlv-equivalence.md) · [Encoding properties and bounds](encoding-proof-map.md)
+
+## Faults seeded in the sequence parser
+
+We made two separate edits to the ordinary record loop in `tlv_parse2` from
+libosmocore 1.14.2. The first increments the record count only when a free
+output slot exists. The second lets a later occurrence replace the first when
+there is one slot per tag. The reference decoder and the verification harness
+were identical in all three builds. CBMC 6.11.0 checked every four-byte TLV8
+input, every queried tag and slot zero at capacity one.
+
+| Source | CBMC properties passed | Only failed check | Witness bytes | Native replay on this source |
+| --- | ---: | --- | --- | --- |
+| Original | 688/688 | None | Both inputs below | Both match |
+| Count retained occurrences | 687/688 | Record count | `68 00 68 00` | Count differs |
+| Keep the last occurrence | 701/702 | Retained value offset | `63 00 63 00` | Offset differs |
+
+Each witness contains two empty records with the same tag. The original
+returns two and retains the empty value at offset 2. The counting edit returns
+one. The retention edit returns two but retains the empty value at offset 4.
+Both offsets are valid positions for an empty slice. All other checks,
+including pointer, arithmetic and loop-unwinding assertions, passed in each
+build. The two edits measure detection of these specific behaviors.
+
+`make evaluate-seeded-duplicates` runs the three proof jobs, compares each
+property list with its static and unwinding inventories, extracts the two
+witnesses and replays each against the original and edited sources with
+ASan and UBSan. Native replay uses the existing TLV8 test adapter and checks
+every tag in the output table. The archived witnesses are also fixtures for
+the standard replay driver against the unmodified library.
+[Source edits and runner](../scripts/run_seeded_duplicates.py) ·
+[Original reports, property inventories, witnesses and replay outcomes](../evidence/seeded-duplicates.zip)
+
+## Resource measurements for the single-record checks
+
+The two eight-byte smoke proofs used CBMC 6.11.0 and GCC 13.3.0 on Linux
+ARM64 with a 4 GiB container limit. Wall time adds the proof and the static
+property inventory. Peak resident memory is the larger of the two process
+peaks, in MiB (1,048,576 bytes).
+
+| Single-record profile | Successful properties | Wall time (s) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| TLV8 | 502 | 1.322 | 150.96 |
+| NS IPv4 | 502 | 1.365 | 152.47 |
+
+The archive preserves the two original November 28 UTC run directories,
+including their JSON summaries, tool versions, solver output and static
+property inventories. [Single-record measurement archive](../evidence/single-record-resources.zip)

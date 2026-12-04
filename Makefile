@@ -72,6 +72,15 @@ test-runner:
 test-defect-detection:
 	$(PYTHON) scripts/run_defect_experiments.py
 
+.PHONY: evaluate-seeded-duplicates evaluate-seeded-duplicates-container
+evaluate-seeded-duplicates: image
+	mkdir -p build results
+	$(DOCKER_RUN) make evaluate-seeded-duplicates-container
+
+evaluate-seeded-duplicates-container:
+	$(PYTHON) scripts/build_upstream.py normal
+	$(PYTHON) scripts/run_seeded_duplicates.py
+
 verify-smoke:
 	CC="$(CC)" $(PYTHON) scripts/run_cbmc.py verify --cbmc "$(CBMC)" --timeout "$(TIMEOUT)"
 
