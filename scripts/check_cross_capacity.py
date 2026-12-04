@@ -42,7 +42,8 @@ def command(pattern, mode):
     argv[loops] = ",".join([setting for setting in argv[loops].split(",")
                             if not setting.startswith(("tlv_parse2.4:", "reference_sequence.0:"))]
                            + ["tlv_parse2.4:4"])  # Three records and the terminating test.
-    argv.append(f"-DTAG_PATTERN={pattern}")
+    # Encode indexed reads and writes to the 256-tag tables with array constraints.
+    argv += ["--arrays-uf-always", f"-DTAG_PATTERN={pattern}"]
     if mode == "verify":
         argv += ["--verbosity", "9"]
     elif mode == "properties":
